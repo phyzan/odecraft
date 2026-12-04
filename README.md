@@ -176,13 +176,13 @@ int main(){
 
         solver->do_advance_to_event(10000, {"MyEvent"});
 
-        solver->show_state(std::cout, 12);
+        std::cout << std::setprecision(12); solver->show_state(std::cout);
 
         // fill `v` with the current state vector
         State v;
         solver->get_current_vector(v);
 
-        std::cout << std::setprecision(12) << "Event value (should be close to 2): "
+        std::cout << "Event value (should be close to 2): "
         << (v[1] * sin(solver->get_time())) << std::endl;
     }
 

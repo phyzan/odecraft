@@ -43,10 +43,11 @@ std::vector<size_t> RichSolver<Derived, T, SD, OdeType, SP>::toEventIdx(const st
 }
 
 template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void RichSolver<Derived, T, SD, OdeType, SP>::ShowState(std::ostream& out, int prec) const{
-    Base::ShowState(out, prec);
+std::ostream& RichSolver<Derived, T, SD, OdeType, SP>::ShowState(std::ostream& out) const{
+    Base::ShowState(out);
     std::string_view event_name = this->current_event().event ? this->current_event().event->name().c_str() : "";
     out << "\tEvent     : " << event_name << "\n";
+    return out;
 }
 
 // PUBLIC MODIFIERS

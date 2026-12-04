@@ -169,7 +169,8 @@ TEMPLATE_TEST_CASE("The virtual interface reaches every method of a solver", "[f
                 concrete.jac(J_concrete, T(0), s.q0, uniform_like<SD, T>(s.q0, T(1e-3)));
                 CHECK(max_matrix_error(J, J_concrete, 2).value == 0);
                 std::ostringstream text;
-                solver.show_state(text, 5);
+                text << std::setprecision(5);
+                solver.show_state(text);
                 CHECK_THAT(text.str(), Catch::Matchers::ContainsSubstring("Running"));
             }
             SECTION("advancing"){

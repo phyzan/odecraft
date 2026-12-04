@@ -37,7 +37,7 @@ void run(const char* label){
     double runtime = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
     std::cout << "\n\n========== Using " << "\033[1m" << label << "\033[0m" << " precision ==========\n" <<
     "Total runtime: " << "\033[1m" << runtime << " ms\033[0m\n";
-    std::cout << "Final state: ";
+    std::cout << "Final state: " << std::setprecision(10);
     solver->show_state(std::cout, 10);
     std::cout << "\n";
 }

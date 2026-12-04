@@ -3,6 +3,7 @@
 
 #include <odecraft/Toolkit/FinDiff.hpp>
 #include <odecraft/Toolkit/Toolkit.hpp>
+#include <ostream>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -158,11 +159,11 @@ std::string_view BaseSolver<Derived, T, SD, OdeType, SP>::message() const{
 }
 
 template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::ShowState(std::ostream& out, int prec) const{
+std::ostream& BaseSolver<Derived, T, SD, OdeType, SP>::ShowState(std::ostream& out) const{
     decltype(auto) worker = scratch_0.get();
     THIS->FillCurrentState(worker);
 
-    out << std::setprecision(prec) << "\n" << 
+    out << "\n" << 
     "OdeSolver current state:\n---------------------------\n"
     "\ttime      : " << this->t() << "\n" <<
     "\tq         : ";
@@ -171,6 +172,7 @@ void BaseSolver<Derived, T, SD, OdeType, SP>::ShowState(std::ostream& out, int p
     "\tstepsize  : " << this->stepsize() << "\n" <<
     "\tUpdates   : " << this->step_count() << "\n" <<
     "\tStatus    : " << this->message() << std::endl;
+    return out;
 }
 
 

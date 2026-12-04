@@ -2,7 +2,6 @@
 // it is restarted from new initial conditions, reset and cloned.
 
 #include "../support/odecraft_test.hpp" // IWYU pragma: keep
-
 #include <vector>
 
 namespace odetest {
@@ -414,11 +413,13 @@ TEMPLATE_TEST_CASE("A solver evaluates its system and prints its state", "[lifec
     CHECK(same_state<SD>(out, make_state<SD, T>({3, -2})));
 
     std::ostringstream text;
-    solver.ShowState(text, 6);
+    text << std::setprecision(6);
+    solver.ShowState(text);
     CHECK_THAT(text.str(), Catch::Matchers::ContainsSubstring("time") && Catch::Matchers::ContainsSubstring("0.5")
                          && Catch::Matchers::ContainsSubstring("Running"));
     std::ostringstream through_alias;
-    solver.show_state(through_alias, 6);
+    through_alias << std::setprecision(6);
+    solver.show_state(through_alias);
     CHECK(through_alias.str() == text.str());
 }
 

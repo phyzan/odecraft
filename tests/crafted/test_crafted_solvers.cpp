@@ -80,7 +80,8 @@ TEMPLATE_TEST_CASE("A compiled solver is driven through its interfaces", "[craft
         solver.get_jac(J, T(0), out);
         CHECK(J(0, 1) == T(1)); // the system's own Jacobian
         std::ostringstream text;
-        solver.show_state(text, 5);
+        text << std::setprecision(5);
+        solver.show_state(text);
         CHECK_THAT(text.str(), Catch::Matchers::ContainsSubstring("Running"));
     }
     SECTION("advancing"){

@@ -17,6 +17,7 @@
  */
 
 #include <odecraft/Core/BaseSolver/BaseSolver.hpp>
+#include <ostream>
 
 
 // Befriends the solver bases, which call the protected overrides of the class it is used in.
@@ -97,10 +98,8 @@ public:
      * @brief Print the current solver state to stdout.
      *
      * Includes event information in addition to the base state output.
-     *
-     * @param prec Number of decimal places for floating-point output.
      */
-    void                        ShowState(std::ostream& out, int prec=8) const;
+    std::ostream&               ShowState(std::ostream& out) const;
 
     /// @brief Current state, serving a pending immediate mask from the event collection.
     ///

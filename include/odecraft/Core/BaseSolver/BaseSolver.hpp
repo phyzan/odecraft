@@ -20,6 +20,7 @@
 #include "odecraft/Toolkit/Toolkit.hpp" // IWYU pragma: keep
 #include "../VirtualTraits.hpp"
 #include "../VirtualBase.hpp" // IWYU pragma: keep
+#include <ostream>
 #include <string_view>
 
 
@@ -284,9 +285,8 @@ public:
 
     /**
      * @brief Print the current solver state to stdout.
-     * @param prec Number of decimal places for floating-point output.
      */
-    void                ShowState(std::ostream& out, int prec=8) const;
+    std::ostream&       ShowState(std::ostream& out) const;
 
     /**
      * @brief Validate proposed initial conditions.
@@ -441,7 +441,7 @@ public:
     BoxedInterp<T, SD>  get_state_interpolator(int bdr1, int bdr2) const { return state_interpolator(bdr1, bdr2); }
     T                   get_auto_step(const T& t, const State& q) const { return auto_step(t, q); }
     T                   get_auto_step() const { return auto_step(); }
-    void                show_state(std::ostream& out, int prec=8) const { THIS->ShowState(out, prec); }
+    std::ostream&       show_state(std::ostream& out) const { return THIS->ShowState(out); }
 
     // Modifiers
     bool                do_advance() { return advance(); }
