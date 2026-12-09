@@ -59,14 +59,19 @@ using seed_state_t = xdiff::SeedState<value_t<T, SD>, typename SD::state_dtor, O
 template<typename T, typename SD, int Order>
 using dual_rhs_t = typename SD::rhs_dtor::template state_type<dual_t<T, SD, Order>>;
 
+// The shape of a state, with real elements: that of the relative tolerance, which weighs the
+// size of each coordinate
+template<typename T, typename SD>
+using real_state_t = SD::state_dtor::template state_type<T>;
+
 template<typename T, typename SD>
 using state_t = typename SD::state_dtor::template state_type<value_t<T, SD>>;
 
 template<typename T, typename SD>
 using rhs_t = typename SD::rhs_dtor::template state_type<value_t<T, SD>>;
 
-// The shape of an rhs-state, with real elements. The tolerances have it, since they bound the
-// errors of a step, which are displacements, and so do the scales and scaled errors made from them
+// The shape of an rhs-state, with real elements: that of the absolute tolerance, which bounds the
+// errors of a step, displacements, and of the scales and scaled errors made from it
 template<typename T, typename SD>
 using real_rhs_t = SD::rhs_dtor::template state_type<T>;
 

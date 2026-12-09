@@ -177,6 +177,7 @@ public:
     using State = state_t<T, SD>;
     using RhsState = rhs_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
+    using RealState = real_state_t<T, SD>;
     using RealRhs = real_rhs_t<T, SD>;
 
     // What the Rhs writes when called on seeds
@@ -264,10 +265,10 @@ public:
     int                 direction() const;
 
     /// @brief Get the relative tolerance for error control.
-    const RealRhs&    rtol() const;
+    const RealState&    rtol() const;
 
     /// @brief Get the absolute tolerance for error control.
-    const RealRhs&    atol() const;
+    const RealRhs&      atol() const;
 
     /// @brief Get the minimum allowed step size.
     const T&            min_step() const;
@@ -429,8 +430,8 @@ public:
     const State&        get_ics_vector() const {return vector_ics();}
     const T&            get_stepsize() const { return stepsize(); }
     int                 get_direction() const { return direction(); }
-    const RealRhs&    get_rtol() const { return rtol(); }
-    const RealRhs&    get_atol() const { return atol(); }
+    const RealState&    get_rtol() const { return rtol(); }
+    const RealRhs&      get_atol() const { return atol(); }
     const T&            get_min_step() const { return min_step(); }
     const T&            get_max_step() const { return max_step(); }
     size_t              get_step_count() const { return step_count(); }
@@ -549,7 +550,7 @@ protected:
     BaseSolver(OdeType ode,
         T t0,
         State q0,
-        RealRhs rtol,
+        RealState rtol,
         RealRhs atol,
         T min_step,
         T max_step,
@@ -630,7 +631,8 @@ private:
     OdeType         ode_;
     T               t_ics_, habs_ics_, t_old_, t_new_, t_true_, habs_new_, min_step_, max_step_;
     State           q_ics_, q_old_, q_new_;
-    RealRhs         rtol_, atol_;
+    RealState       rtol_;
+    RealRhs         atol_;
     detail::StepperFactors<T> factors_;
     size_t          step_count_ = 0;
     int             direction_ = 1;

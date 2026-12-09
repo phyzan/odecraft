@@ -14,11 +14,18 @@ using ode::UtilPolicy;
 using ode::contracts::VarSD;
 namespace chaos = ode::chaos;
 
-/// @brief A tolerance of a variational state: the same for the state and for its deviation.
+/// @brief The relative tolerance of a variational solver, `value` for each coordinate of the state
+/// and each component of its deviation.
 template<typename SD, typename T>
-real_rhs_t<T, VarSD<SD>> var_tolerance(const T& value){
-    const auto like = make_state<SD, T>({0, 0});
-    return {.main = uniform_rhs_like<SD, T>(like, value), .variation = uniform_rhs_like<SD, T>(like, value)};
+real_state_t<T, VarSD<SD>> var_rtol(const T& value){
+    return uniform_like<VarSD<SD>, T>(make_var_state<SD, T>({0, 0}, {0, 0}), value);
+}
+
+/// @brief The absolute tolerance of a variational solver, `value` for each component of the errors
+/// of the state and of its deviation.
+template<typename SD, typename T>
+real_rhs_t<T, VarSD<SD>> var_atol(const T& value){
+    return uniform_rhs_like<VarSD<SD>, T>(make_var_state<SD, T>({0, 0}, {0, 0}), value);
 }
 
 /// @brief A variational solver of the saddle from q = (1, 1), deviation d0, renormalized every `period`.
@@ -26,7 +33,7 @@ template<typename Stepper, typename SD, SolverPolicy SP = SolverPolicy::Static, 
 auto saddle_solver(OdeType ode, int dir, const rhs_t<T, SD>& d0, const T& period, ode::EventList<T, var_state_t<SD, T>> events = {}){
     const Settings<T> s = settings<Stepper, T>();
     const auto q0 = var_state_t<SD, T>{.main = make_state<SD, T>({1, 1}), .variation = d0};
-    return chaos::getVariationalSolver<SP, SD>(Stepper{}, std::move(ode), T(0), q0, period, var_tolerance<SD>(s.rtol), var_tolerance<SD>(s.atol),
+    return chaos::getVariationalSolver<SP, SD>(Stepper{}, std::move(ode), T(0), q0, period, var_rtol<SD>(s.rtol), var_atol<SD>(s.atol),
         T(0), T(0), s.stepsize, dir, std::move(events));
 }
 
@@ -36,7 +43,7 @@ chaos::VariationalODE<T, SD> saddle_driver(int dir){
     using VarState = var_state_t<SD, T>;
     const Settings<T> s = settings<tags::RK45, T>();
     return chaos::VariationalODE<T, SD>(tags::RK45{}, Saddle{}, T(0), make_var_state<SD, T>({1, 1}, {0.6, 0.8}), T(0.5),
-        var_tolerance<SD>(s.rtol), var_tolerance<SD>(s.atol), T(0), T(0), T(0), dir,
+        var_rtol<SD>(s.rtol), var_atol<SD>(s.atol), T(0), T(0), T(0), dir,
         ode::make_event_list<T, VarState>(ode::make_periodic_event<T, VarState>("tick", T(1))));
 }
 
@@ -256,7 +263,7 @@ TEMPLATE_TEST_CASE("A variational solver is reached through the chaotic solver i
     STATIC_REQUIRE(std::is_void_v<typename chaos::VariationalSolver<tags::RK45, T, SD, Saddle, SolverPolicy::Static>::virtual_base>);
 
     pbox::Box<chaos::ChaoticSolver<T, SD, UtilPolicy::RichVirtual>> solver = chaos::make_variational_solver<UtilPolicy::RichVirtual, SD>(
-        tags::RK45{}, Saddle{}, T(0), q0, T(0.5), var_tolerance<SD>(rk45.rtol), var_tolerance<SD>(rk45.atol));
+        tags::RK45{}, Saddle{}, T(0), q0, T(0.5), var_rtol<SD>(rk45.rtol), var_atol<SD>(rk45.atol));
     CHECK(solver->get_method() == "RK45");
     CHECK(solver->get_period() == T(0.5));
     REQUIRE(solver->do_advance_until(T(0.75)));
@@ -268,7 +275,7 @@ TEMPLATE_TEST_CASE("A variational solver is reached through the chaotic solver i
     CHECK_THAT(abs_error(solver->get_kick(), T(1)), IsAtMost(bound));
 
     auto plain = chaos::make_variational_solver<UtilPolicy::Virtual, SD>(tags::DOP853{}, Saddle{}, T(0), q0, T(0.5),
-        var_tolerance<SD>(dop853.rtol), var_tolerance<SD>(dop853.atol));
+        var_rtol<SD>(dop853.rtol), var_atol<SD>(dop853.atol));
     REQUIRE(plain->do_advance_until(T(2)));
     CHECK_THAT(abs_error(plain->get_lyapunov_exponent(), T(1)), IsAtMost(lyapunov_accuracy<tags::DOP853, T>()));
     CHECK(plain->clone()->get_time() == T(2));

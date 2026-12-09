@@ -72,6 +72,7 @@ class BDF : public detail::BaseDispatcher<GetDerived<BDF<T, SD, OdeType, SP, Der
 public:
     using State = state_t<T, SD>;
     using RhsState = rhs_t<T, SD>;
+    using RealState = real_state_t<T, SD>;
     using RealRhs = real_rhs_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
 
@@ -79,7 +80,7 @@ public:
     static constexpr bool IS_IMPLICIT = true;
     static constexpr size_t NEWTON_MAXITER = 4;
 
-    BDF(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    BDF(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
 
     DEFAULT_RULE_OF_FOUR(BDF)
 
@@ -126,7 +127,7 @@ private:
     worker_t<RhsState>          psi_scratch_;
     worker_t<RhsState>          d_scratch_;
     worker_t<RhsState>          ydot_scratch_;
-    worker_t<RealRhs>         scale_scratch_;
+    worker_t<RealRhs>           scale_scratch_;
 
     // the Jacobian at the initial conditions that ValidateICs checks
     worker_t<JacMat>            jac_scratch_;

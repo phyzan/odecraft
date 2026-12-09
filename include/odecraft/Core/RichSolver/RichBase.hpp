@@ -62,6 +62,7 @@ class RichSolver : public BaseSolver<Derived, T, SD, OdeType, SP>{
 
 public:
     using State = state_t<T, SD>;
+    using RealState = real_state_t<T, SD>;
     using RealRhs = real_rhs_t<T, SD>;
     // ACCESSORS
     /**
@@ -155,7 +156,7 @@ protected:
      * @param events Vector of event pointers to monitor during integration.
      * @see SOLVER_CONSTRUCTOR macro for other parameter details.
      */
-    RichSolver(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> evs = {});
+    RichSolver(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> evs = {});
 
     DEFAULT_RULE_OF_FOUR(RichSolver)
 

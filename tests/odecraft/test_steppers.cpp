@@ -79,8 +79,8 @@ TEMPLATE_TEST_CASE("Fixed-step steppers converge at their order", "[steppers][co
 template<typename Stepper, typename T>
 Magnitude adaptive_error(double tol){
     using SD = StaticSize<2>;
-    const auto tols = make_rhs<SD, T>({T(tol), T(tol)});
-    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), Oscillator::at<SD>(T(0)), tols, tols);
+    const auto tols = uniform_tolerances<SD, T>(Oscillator::at<SD>(T(0)), T(tol));
+    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), Oscillator::at<SD>(T(0)), tols.rtol, tols.atol);
     Magnitude err{0};
     REQUIRE(solver.advance_until(T(5), [&err](const T& t, const auto& q, const T*){
         err = worst(max_error<SD>(q, Oscillator::at<SD>(t)), err);
@@ -122,8 +122,8 @@ void check_full_precision_step(){
     const T h = pow(target, T(1) / T(O::step + 1));
 
     // The tolerance is loose enough for the first step to be accepted at size h
-    const auto loose = make_state<SD, T>({1, 1});
-    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), Oscillator::at<SD>(T(0)), loose, loose, T(0), T(0), h);
+    const auto loose = uniform_tolerances<SD, T>(Oscillator::at<SD>(T(0)), T(1));
+    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), Oscillator::at<SD>(T(0)), loose.rtol, loose.atol, T(0), T(0), h);
     REQUIRE(solver.advance());
     REQUIRE(solver.t() == h);
 
@@ -158,8 +158,8 @@ struct StiffDecayWithJac : PlainStiffDecay<T, SD> {
 template<typename OdeType, typename T>
 void check_bdf_on_stiff_problem(ode::JacPolicy expected_policy, size_t max_steps){
     using SD = StaticSize<1>;
-    const auto tols = make_rhs<SD, T>({T(1e-6)});
-    auto bdf = ode::getSolver<SD, SolverPolicy::Static>(tags::BDF{}, OdeType{}, T(0), make_state<SD, T>({1}), tols, tols);
+    const auto tols = uniform_tolerances<SD, T>(make_state<SD, T>({1}), T(1e-6));
+    auto bdf = ode::getSolver<SD, SolverPolicy::Static>(tags::BDF{}, OdeType{}, T(0), make_state<SD, T>({1}), tols.rtol, tols.atol);
     CHECK(decltype(bdf)::JP == expected_policy);
 
     REQUIRE(bdf.advance_until(T(10)));
@@ -171,10 +171,10 @@ void check_bdf_on_stiff_problem(ode::JacPolicy expected_policy, size_t max_steps
 TEMPLATE_TEST_CASE("BDF solves a stiff problem in far fewer steps than an explicit stepper", "[steppers][bdf][stiff]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     using SD = StaticSize<1>;
-    const auto tols = make_rhs<SD, T>({T(1e-6)});
+    const auto tols = uniform_tolerances<SD, T>(make_state<SD, T>({1}), T(1e-6));
 
     // Stability alone holds RK45 to |h| < 3.3/|lambda| there, whatever the tolerance
-    auto rk45 = ode::getSolver<SD, SolverPolicy::Static>(tags::RK45{}, StiffDecay{}, T(0), make_state<SD, T>({1}), tols, tols);
+    auto rk45 = ode::getSolver<SD, SolverPolicy::Static>(tags::RK45{}, StiffDecay{}, T(0), make_state<SD, T>({1}), tols.rtol, tols.atol);
     REQUIRE(rk45.advance_until(T(10)));
     const size_t explicit_steps = rk45.step_count();
     CHECK(explicit_steps > 3000);

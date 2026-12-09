@@ -21,7 +21,7 @@ template<typename Stepper, typename SD, typename T>
 Driver<SD, T> oscillator_driver(const T& t0, int dir = 1, ode::EventList<T, state_t<T, SD>> events = {}){
     const Settings<T> s = settings<Stepper, T>();
     const auto q0 = Oscillator::at<SD>(t0);
-    return Driver<SD, T>(Stepper{}, Oscillator{}, t0, q0, uniform_rhs_like<SD, T>(q0, s.rtol), uniform_rhs_like<SD, T>(q0, s.atol),
+    return Driver<SD, T>(Stepper{}, Oscillator{}, t0, q0, uniform_like<SD, T>(q0, s.rtol), uniform_rhs_like<SD, T>(q0, s.atol),
         T(0), T(0), s.stepsize, dir, std::move(events));
 }
 
@@ -191,8 +191,8 @@ TEMPLATE_TEST_CASE("The driver records every event of a step and the state each 
         // Unit steps of uniform motion, x = t: x = 0.2 and 0.4 in the first step, and x = 0.6
         // moving x back by one, after which the solver goes on from x = -0.4
         const auto q0 = make_state<SD, T>({0, 0});
-        const auto loose = uniform_rhs_like<SD, T>(q0, T(1));
-        Driver<SD, T> driver(tags::RK45{}, UniformMotion{}, T(0), q0, loose, loose, T(0), T(1), T(1), 1, ode::make_event_list<T, State>(
+        const auto loose = uniform_tolerances<SD, T>(q0, T(1));
+        Driver<SD, T> driver(tags::RK45{}, UniformMotion{}, T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), 1, ode::make_event_list<T, State>(
             ode::make_precise_event<T, State>("x = 0.2", [](const T&, const State& q) -> T { return q[0] - T(0.2); }, T(0)),
             ode::make_precise_event<T, State>("x = 0.4", [](const T&, const State& q) -> T { return q[0] - T(0.4); }, T(0)),
             ode::make_precise_event<T, State>("back", [](const T&, const State& q) -> T { return q[0] - T(0.6); }, T(0), 0,
@@ -293,8 +293,8 @@ TEMPLATE_TEST_CASE("A driver whose solver died integrates no more", "[ode-driver
     using T = TestType;
     using SD = StaticSize<2>;
     const auto q0 = Oscillator::at<SD>(T(0));
-    const auto tol = uniform_rhs_like<SD, T>(q0, T(1e-6));
-    Driver<SD, T> driver(tags::RK45{}, PoisonedOscillator{.t_fail = 0.5}, T(0), q0, tol, tol);
+    const auto tol = uniform_tolerances<SD, T>(q0, T(1e-6));
+    Driver<SD, T> driver(tags::RK45{}, PoisonedOscillator{.t_fail = 0.5}, T(0), q0, tol.rtol, tol.atol);
 
     ode::OdeResult<T, SD> result;
     CHECK_FALSE(driver.integrate_until(&result, T(2)));

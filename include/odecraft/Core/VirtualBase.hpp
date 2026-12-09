@@ -20,6 +20,7 @@ public:
     using State = state_t<T, SD>;
     using RhsState = rhs_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
+    using RealState = real_state_t<T, SD>;
     using RealRhs = real_rhs_t<T, SD>;
 
     // ODE PROPERTIES
@@ -38,8 +39,8 @@ public:
     virtual const State&        get_ics_vector() const = 0;
     virtual const T&            get_stepsize() const = 0;
     virtual int                 get_direction() const = 0;
-    virtual const RealRhs&    get_rtol() const = 0;
-    virtual const RealRhs&    get_atol() const = 0;
+    virtual const RealState&    get_rtol() const = 0;
+    virtual const RealRhs&      get_atol() const = 0;
     virtual const T&            get_min_step() const = 0;
     virtual const T&            get_max_step() const = 0;
     virtual size_t              get_step_count() const = 0;

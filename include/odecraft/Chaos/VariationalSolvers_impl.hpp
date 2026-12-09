@@ -372,7 +372,7 @@ void VariationalOdeSys<T, SD, OdeType>::delta_J(MainJacMat& mat, const T& t, con
 // ============================ VariationalODE ==============================
 
 template<typename Stepper, typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::VariationalSolver(OdeType ode, T t0, State q0, T period, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events) :
+VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::VariationalSolver(OdeType ode, T t0, State q0, T period, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events) :
     Base(VariationalOdeSys<T, SD, OdeType>(std::move(ode), q0, atol), t0, normalized_ics(q0), std::move(rtol), atol, min_step, max_step, stepsize, dir, std::move(events)),
     flag_state_(this->vector_ics()), ycurrent_scratch_(this->vector_ics()), period_(period), t_next_(t0+period*dir), t_last_(t0) {
 
@@ -538,7 +538,7 @@ pbox::Box<ChaoticSolver<T, SD, UP>> make_variational_solver(Stepper /*stepper*/,
 
 
 template<SolverPolicy SP, typename SD, typename Stepper, typename T, typename OdeType>
-auto getVariationalSolver(Stepper /*stepper*/, OdeType ode, T t0, state_t<T, VarSD<SD>> q0, T period, real_rhs_t<T, VarSD<SD>> rtol, real_rhs_t<T, VarSD<SD>> atol, T min_step, T max_step, T stepsize, int direction, EventList<T, state_t<T, VarSD<SD>>> events){
+auto getVariationalSolver(Stepper /*stepper*/, OdeType ode, T t0, state_t<T, VarSD<SD>> q0, T period, real_state_t<T, VarSD<SD>> rtol, real_rhs_t<T, VarSD<SD>> atol, T min_step, T max_step, T stepsize, int direction, EventList<T, state_t<T, VarSD<SD>>> events){
     return VariationalSolver<Stepper, T, SD, OdeType, SP, void>(std::move(ode), std::move(t0), std::move(q0), std::move(period), std::move(rtol), std::move(atol), min_step, max_step, stepsize, direction, std::move(events));
 }
 

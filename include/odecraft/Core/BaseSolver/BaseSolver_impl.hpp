@@ -112,7 +112,7 @@ int BaseSolver<Derived, T, SD, OdeType, SP>::direction() const{
 }
 
 template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const typename BaseSolver<Derived, T, SD, OdeType, SP>::RealRhs& BaseSolver<Derived, T, SD, OdeType, SP>::rtol() const{
+const typename BaseSolver<Derived, T, SD, OdeType, SP>::RealState& BaseSolver<Derived, T, SD, OdeType, SP>::rtol() const{
     return rtol_;
 }
 
@@ -480,8 +480,8 @@ void BaseSolver<Derived, T, SD, OdeType, SP>::cerr(const std::string& message) c
 // PROTECTED CONSTRUCTOR
 
 template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-BaseSolver<Derived, T, SD, OdeType, SP>::BaseSolver(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events) :
-    y_scratch(q0), ydot1_scratch(rhs_like<SD>(q0)), ydot2_scratch(rhs_like<SD>(q0)), real_scratch(rtol),
+BaseSolver<Derived, T, SD, OdeType, SP>::BaseSolver(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events) :
+    y_scratch(q0), ydot1_scratch(rhs_like<SD>(q0)), ydot2_scratch(rhs_like<SD>(q0)), real_scratch(atol),
     ode_(std::move(ode)),
     t_ics_(t0), habs_ics_(0), t_old_(t0), t_new_(t0), t_true_(t0), habs_new_(0),
     min_step_(min_step), max_step_(max_step == 0 ? inf<T>() : max_step),

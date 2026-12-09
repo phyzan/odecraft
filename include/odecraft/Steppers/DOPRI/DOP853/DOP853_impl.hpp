@@ -416,7 +416,7 @@ void coef_mat_interp_dop853(state_t<T, SD>& result, const T& t, const T& t1, con
 template<typename T, typename SD, typename Etab>
 T dop853_error_norm(const std::array<rhs_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, const Etab& E3, const Etab& E5,
                     const state_t<T, SD>& q, const state_t<T, SD>& q_new, cache_t<T> h,
-                    const real_rhs_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol){
+                    const real_state_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol){
     // Combination of 3rd and 5th order embedded error estimates (Hairer, Norsett & Wanner):
     // error_norm = |h| * ||err5||_2 / sqrt(||err5||_2^2 + 0.01 * ||err3||_2^2) / sqrt(n)
     using S = value_t<T, SD>;
@@ -449,7 +449,7 @@ T dop853_error_norm(const std::array<rhs_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& 
 template<typename T, typename SD, typename Atab, typename Ctab, typename Etab, typename RhsFn>
 XDIFF_FORCEINLINE T dop853_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T, SD>& q,
                    std::array<rhs_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, state_t<T, SD>& r,
-                   const real_rhs_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol,
+                   const real_state_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol,
                    const Atab& A, const Ctab& C, const Etab& E3, const Etab& E5, RhsFn&& rhs){
     // Stage i: r = q + h * sum_j A(i, j) K[j] over the j with a nonzero A(i, j), then K[i] = f(t + C[i] h, r)
     rk_stage<SD>(r, q, h, K, A, 1,  stages<0>);                                 rhs(K[1],  t + C[1]*h,  r);
@@ -482,7 +482,7 @@ XDIFF_FORCEINLINE T dop853_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T>
 // ============================================================================
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-DOP853<T, SD, OdeType, SP, Derived>::DOP853(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
+DOP853<T, SD, OdeType, SP, Derived>::DOP853(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
     : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), min_step, max_step, stepsize, direction, std::move(events)),
       ystage_scratch_(q0) {
     // the stages and the dense-output coefficients take the shape of the rhs at q0

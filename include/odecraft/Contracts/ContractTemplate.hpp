@@ -70,10 +70,11 @@ struct SystemDescriptor{
     The states are the points, and the rhs-states the displacements between them: the solvers
     keep in rhs-states everything that is not a point, such as h*f, the difference of two
     states, a correction to a state, and the deviation vector delta_y of the variational
-    equations. The tolerances bound the errors of a step, which are displacements, so they
-    are rhs-states too, of real elements (real_rhs_t). A state moves by an rhs-state, y + h*f,
-    which is why the elements of the two correspond one to one, and why the Jacobian maps
-    rhs-states to rhs-states.
+    equations. The absolute tolerance bounds the errors of a step, which are displacements, so
+    it has the shape of an rhs-state (real_rhs_t), while the relative tolerance weighs the size
+    of each coordinate, so it has the shape of a state (real_state_t). A state moves by an
+    rhs-state, y + h*f, which is why the elements of the two correspond one to one, and why the
+    Jacobian maps rhs-states to rhs-states.
 
     A system whose state is its own rhs-state, as in R^n, has state_dtor = rhs_dtor.
 

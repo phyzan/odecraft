@@ -24,12 +24,6 @@ struct NonlinearSecondOrderOnly {
     void Rhs(ode::dual_rhs_t<T, SD, Order>& out, const T& t, const ode::seed_state_t<T, SD, Order>& q) const { Nonlinear::Rhs(out, t, q); }
 };
 
-/// @brief A tolerance of the variational solvers over SD, `value` in every component, shaped like q
-template<typename SD, typename T>
-real_rhs_t<T, VarSD<SD>> var_tolerance(const var_state_t<SD, T>& q, double value){
-    return {.main = uniform_rhs_like<SD, T>(q.main, T(value)), .variation = uniform_rhs_like<SD, T>(q.main, T(value))};
-}
-
 template<typename SD, typename T>
 var_state_t<SD, T> sample_point(){
     return make_var_state<SD, T>({0.7, -0.4}, {0.6, 0.8});
@@ -44,8 +38,8 @@ T sample_time(){
 template<typename SD, typename T, typename OdeType>
 auto variational_solver_of(OdeType ode, double atol = 1e-8){
     const auto q = sample_point<SD, T>();
-    const auto tol = var_tolerance<SD, T>(q, atol);
-    return ode::chaos::getVariationalSolver<SolverPolicy::Static, SD>(tags::RK45{}, std::move(ode), sample_time<T>(), q, T(1), tol, tol);
+    const auto tol = uniform_tolerances<VarSD<SD>, T>(q, T(atol));
+    return ode::chaos::getVariationalSolver<SolverPolicy::Static, SD>(tags::RK45{}, std::move(ode), sample_time<T>(), q, T(1), tol.rtol, tol.atol);
 }
 
 /// @brief The exact derivatives at the sample point.
@@ -183,8 +177,8 @@ TEMPLATE_TEST_CASE("The main system of a variational solver is reached on its ow
     CHECK(same_state<SD>(f, exact.f));
 
     // and through the virtual interface of a chaotic solver
-    const auto tol = var_tolerance<SD, T>(q, 1e-8);
-    auto boxed = ode::chaos::make_variational_solver<ode::UtilPolicy::Virtual, SD>(tags::RK45{}, NonlinearWithJac<T, SD>{}, sample_time<T>(), q, T(1), tol, tol);
+    const auto tol = uniform_tolerances<VarSD<SD>, T>(q, T(1e-8));
+    auto boxed = ode::chaos::make_variational_solver<ode::UtilPolicy::Virtual, SD>(tags::RK45{}, NonlinearWithJac<T, SD>{}, sample_time<T>(), q, T(1), tol.rtol, tol.atol);
     auto J = make_jacmat<SD, T>(q.main);
     boxed->get_jac_main(J, sample_time<T>(), q.main);
     CHECK_THAT(max_matrix_error(J, exact.J, 2), IsAtMost(own_jacobian_rounding<T>()));

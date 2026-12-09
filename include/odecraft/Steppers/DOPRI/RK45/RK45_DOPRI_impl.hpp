@@ -10,7 +10,7 @@ namespace detail{
 template<typename T, typename SD, typename Atab, typename Btab, typename Ctab, typename Etab, typename RhsFn>
 XDIFF_FORCEINLINE T rk45_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T, SD>& q,
                  std::array<rhs_t<T, SD>, 7>& K, state_t<T, SD>& r, real_rhs_t<T, SD>& scaled_err,
-                 const real_rhs_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol,
+                 const real_state_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol,
                  const Atab& A, const Btab& B, const Ctab& C, const Etab& E, RhsFn&& rhs){
     using S = value_t<T, SD>;
 
@@ -43,9 +43,9 @@ XDIFF_FORCEINLINE T rk45_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t
 
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-RK45<T, SD, OdeType, SP, Derived>::RK45(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
-    : Base(std::move(ode), t0, q0, rtol, std::move(atol), min_step, max_step, stepsize, direction, std::move(events)),
-      ystage_scratch_(q0), err_scratch_(std::move(rtol)) {
+RK45<T, SD, OdeType, SP, Derived>::RK45(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
+    : Base(std::move(ode), t0, q0, std::move(rtol), atol, min_step, max_step, stepsize, direction, std::move(events)),
+      ystage_scratch_(q0), err_scratch_(std::move(atol)) {
     // the stages and the dense-output coefficients take the shape of the rhs at q0
     K_.fill(rhs_like<SD>(q0));
     coef_mat.fill(K_[0]);

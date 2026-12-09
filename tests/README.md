@@ -92,8 +92,9 @@ Clang from 13.
 - **Loops over steppers or state kinds** run at compile time with one `DYNAMIC_SECTION` each,
   so a failure names its case.
 - **States and rhs-states.** Build each as what it is, with `make_state` or `make_rhs`
-  (`uniform_rhs_like`): an rhs-state is a displacement, such as dq/dt, a step or a deviation
-  vector, and a tolerance has its shape. In `AllKinds` and `SplitKinds` (`support/states.hpp`) the states
+  (`uniform_like`, `uniform_rhs_like`): an rhs-state is a displacement, such as dq/dt, a step or
+  a deviation vector. A solver's rtol has the shape of a state and its atol that of an rhs-state
+  (`uniform_tolerances` builds both). In `AllKinds` and `SplitKinds` (`support/states.hpp`) the states
   and rhs-states of a system are distinct types, so taking one for the other does not compile.
 - **Names.** Test names must not contain commas, which Catch2's command line reads as
   separators.

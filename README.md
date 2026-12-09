@@ -145,8 +145,8 @@ int main(){
     using State = std::array<T, 3>; // This SD's state type, which is also the type of its rhs
 
     State y0 = {1.0, 1.0, 1.0};
-    // The tolerances bound the errors, displacements, so they have the rhs's shape
-    // (ode::real_rhs_t<T, SD>): here that is State too
+    // rtol weighs the size of each coordinate, so it has the state's shape (ode::real_state_t),
+    // and atol bounds the errors, displacements, so it has the rhs's (ode::real_rhs_t): here both are State
     State rtol = {1e-9, 1e-9, 1e-9};
     State atol = {1e-12, 1e-12, 1e-12};
 

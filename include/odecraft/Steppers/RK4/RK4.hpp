@@ -35,6 +35,7 @@ class RK4 : public detail::BaseDispatcher<GetDerived<RK4<T, SD, OdeType, SP, Der
 public:
     using State = state_t<T, SD>;
     using RhsState = rhs_t<T, SD>;
+    using RealState = real_state_t<T, SD>;
     using RealRhs = real_rhs_t<T, SD>;
 
     static constexpr size_t         Nstages = 4;
@@ -42,7 +43,7 @@ public:
     static constexpr size_t         INTERP_ORDER = 4;
     static constexpr bool           IS_IMPLICIT = false;
 
-    RK4(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    RK4(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
 
     DEFAULT_RULE_OF_FOUR(RK4)
 

@@ -407,7 +407,7 @@ bool ODE<T, SD>::priv_integrate_until(OdeResult<T, SD>* out, const T& t_max, Arr
 
 template<typename T, typename SD>
 template<typename Stepper, hasRhsFunc<T, state_t<T, SD>, rhs_t<T, SD>> OdeType>
-void ODE<T, SD>::init(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events){
+void ODE<T, SD>::init(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events){
     solver_ = make_solver<UtilPolicy::RichVirtual, SD>(Stepper{}, std::move(ode), std::move(t0), std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir, std::move(events));
     const EventCollection<T, State>& event_coll = this->solver_->get_event_col();
     cached_idx_.resize(event_coll.size(), 0);

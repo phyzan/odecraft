@@ -56,7 +56,7 @@ void rk4_interp(state_t<T, SD>& out, const T& t, const T& t1, const T& t2, const
 
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-RK4<T, SD, OdeType, SP, Derived>::RK4(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T /*min_step*/, T /*max_step*/, T stepsize, int dir, EventList<T, State> events)
+RK4<T, SD, OdeType, SP, Derived>::RK4(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T /*min_step*/, T /*max_step*/, T stepsize, int dir, EventList<T, State> events)
     : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), 0, 0, stepsize, dir, std::move(events)),
       ystage_scratch_(q0) {
     // min_step and max_step are not used in RK4

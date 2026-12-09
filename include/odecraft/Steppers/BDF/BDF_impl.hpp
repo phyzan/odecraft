@@ -68,9 +68,9 @@ void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, con
 
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-BDF<T, SD, OdeType, SP, Derived>::BDF(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events)
+BDF<T, SD, OdeType, SP, Derived>::BDF(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events)
     : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), min_step, max_step, stepsize, dir, std::move(events)),
-      ypred_scratch_(q0), psi_scratch_(rhs_like<SD>(q0)), d_scratch_(rhs_like<SD>(q0)), ydot_scratch_(rhs_like<SD>(q0)), scale_scratch_(this->rtol()) {
+      ypred_scratch_(q0), psi_scratch_(rhs_like<SD>(q0)), d_scratch_(rhs_like<SD>(q0)), ydot_scratch_(rhs_like<SD>(q0)), scale_scratch_(this->atol()) {
 
     // the Jacobians take the shape of q0
     SD::JD::resize_like(J_, q0);
@@ -201,7 +201,7 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
     const cache_t<T> h_min = this->min_step();
     const cache_t<T> max_step = this->max_step();
     const RealRhs& atol = this->atol();
-    const RealRhs& rtol = this->rtol();
+    const RealState& rtol = this->rtol();
 
     // ----------- Scratch pad ---------------
     auto  scratch    = make_scratch(t_out, habs_out, q_out);

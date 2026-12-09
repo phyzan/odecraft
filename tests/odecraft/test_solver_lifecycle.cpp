@@ -44,11 +44,11 @@ TEMPLATE_TEST_CASE("A new solver reports its initial conditions and settings", "
         const Settings<T> s = settings<Stepper, T>();
         const T t0 = T(0.5);
         const auto q0 = Oscillator::at<SD>(t0);
-        const auto tol = uniform_rhs_like<SD, T>(q0, T(1e-6));
+        const auto tol = uniform_tolerances<SD, T>(q0, T(1e-6));
         const T min_step = 0;
         const T max_step = T(0.25);
         // Fixed-step steppers ignore the tolerances and step limits, and need a step
-        auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, t0, q0, tol, tol, min_step, max_step, s.stepsize, -1);
+        auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, t0, q0, tol.rtol, tol.atol, min_step, max_step, s.stepsize, -1);
 
         CHECK(solver.is_running());
         CHECK(solver.status() == StepperStatus::NewStep);
@@ -66,8 +66,8 @@ TEMPLATE_TEST_CASE("A new solver reports its initial conditions and settings", "
         // The size first: comparing, or computing a step from, tolerances of the wrong size reads past their end
         REQUIRE(size_of<SD>(solver.rtol()) == size_of<SD>(q0));
         REQUIRE(size_of<SD>(solver.atol()) == size_of<SD>(q0));
-        CHECK(same_state<SD>(solver.rtol(), tol));
-        CHECK(same_state<SD>(solver.atol(), tol));
+        CHECK(same_state<SD>(solver.rtol(), tol.rtol));
+        CHECK(same_state<SD>(solver.atol(), tol.atol));
 
         if constexpr (is_fixed_step<Stepper>){
             CHECK(solver.stepsize() == s.stepsize);
@@ -94,9 +94,9 @@ TEMPLATE_TEST_CASE("Invalid settings are rejected at construction", "[lifecycle]
     using T = TestType;
     for_each_stepper_and_kind([]<typename Stepper, typename SD>(){
         const auto q0 = Oscillator::at<SD>(T(0));
-        const auto tol = uniform_rhs_like<SD, T>(q0, T(1e-6));
+        const auto tol = uniform_tolerances<SD, T>(q0, T(1e-6));
         const auto build = [&](T min_step, T max_step, T stepsize, int dir){
-            return ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), q0, tol, tol, min_step, max_step, stepsize, dir);
+            return ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), q0, tol.rtol, tol.atol, min_step, max_step, stepsize, dir);
         };
         CHECK_THROWS_AS(build(T(0), T(0), T(0), 0), std::runtime_error);
         CHECK_THROWS_AS(build(T(0), T(0), T(0), 2), std::runtime_error);
@@ -107,7 +107,7 @@ TEMPLATE_TEST_CASE("Invalid settings are rejected at construction", "[lifecycle]
 
         // Events need a policy with event support
         auto events = ode::make_event_list<T, state_t<T, SD>>(ode::make_periodic_event<T, state_t<T, SD>>("tick", T(1)));
-        CHECK_THROWS_AS((ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), q0, tol, tol, T(0), T(0), T(0), 1, std::move(events))), std::invalid_argument);
+        CHECK_THROWS_AS((ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), q0, tol.rtol, tol.atol, T(0), T(0), T(0), 1, std::move(events))), std::invalid_argument);
     });
 }
 

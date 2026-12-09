@@ -47,12 +47,13 @@ class ODE{
 public:
     using State = state_t<T, SD>;
     using RhsState = rhs_t<T, SD>;
+    using RealState = real_state_t<T, SD>;
     using RealRhs = real_rhs_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
 
     // Stepper is the tag of the stepper to integrate with, e.g. tags::RK45{}
     template<typename Stepper, hasRhsFunc<T, State, RhsState> OdeType>
-    ODE(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
+    ODE(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
 
     DEFAULT_RULE_OF_FOUR(ODE)
 
@@ -141,7 +142,7 @@ protected:
     double runtime_ = 0;
 
     template<typename Stepper, hasRhsFunc<T, State, RhsState> OdeType>
-    void    init(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
+    void    init(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
 
     virtual void    register_state();
 

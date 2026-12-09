@@ -27,7 +27,7 @@ template<typename SD, typename T, typename OdeType>
 auto solver_of(OdeType ode, double atol = 1e-8){
     const auto q = sample_point<SD, T>();
     return ode::getSolver<SD, SolverPolicy::Static>(tags::RK45{}, std::move(ode), sample_time<T>(), q,
-        uniform_rhs_like<SD, T>(q, T(1e-8)), uniform_rhs_like<SD, T>(q, T(atol)));
+        uniform_like<SD, T>(q, T(1e-8)), uniform_rhs_like<SD, T>(q, T(atol)));
 }
 
 template<typename SD, typename T>
@@ -121,8 +121,8 @@ TEMPLATE_TEST_CASE("The virtual interface computes the same Jacobians", "[jacobi
     using T = TestType;
     using SD = StaticSize<2>;
     const auto q = sample_point<SD, T>();
-    const auto tol = uniform_rhs_like<SD, T>(q, T(1e-8));
-    ode::BoxedSolver<T, SD, ode::UtilPolicy::Virtual> solver = ode::make_vsolver<SD>(tags::RK45{}, Nonlinear{}, sample_time<T>(), q, tol, tol);
+    const auto tol = uniform_tolerances<SD, T>(q, T(1e-8));
+    ode::BoxedSolver<T, SD, ode::UtilPolicy::Virtual> solver = ode::make_vsolver<SD>(tags::RK45{}, Nonlinear{}, sample_time<T>(), q, tol.rtol, tol.atol);
 
     auto J = make_jacmat<SD, T>(q);
     solver->get_jac(J, sample_time<T>(), q);

@@ -110,11 +110,12 @@ pbox::Box<ODE<double, FieldSD<NDIM>>> VectorField<Derived, NDIM, AS_VIRTUAL>::ge
 
     using State = FieldState<NDIM>;
     using RhsState = rhs_t<double, FieldSD<NDIM>>;
+    using RealState = real_state_t<double, FieldSD<NDIM>>;
     using RealRhs = real_rhs_t<double, FieldSD<NDIM>>;
     using Result = pbox::Box<ODE<double, FieldSD<NDIM>>>;
     const size_t nd = this->ndim();
     State q0(x0, nd);
-    RealRhs rtol_state = detail::uniform_state<NDIM>(nd, rtol);
+    RealState rtol_state = detail::uniform_state<NDIM>(nd, rtol);
     RealRhs atol_state = detail::uniform_state<NDIM>(nd, atol);
 
     // S is the tag of the stepper with id `method`

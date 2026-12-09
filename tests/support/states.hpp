@@ -20,7 +20,7 @@
 
 namespace odetest {
 
-using ode::state_t, ode::rhs_t, ode::real_rhs_t, ode::jacmat_t, ode::value_t;
+using ode::state_t, ode::rhs_t, ode::real_state_t, ode::real_rhs_t, ode::jacmat_t, ode::value_t;
 
 /// @brief States of N components, held in a std::array.
 template<size_t N>
@@ -214,14 +214,44 @@ rhs_t<T, SD> make_rhs(std::initializer_list<T> values){
     return detail::make_from<rhs_t<T, SD>>(values);
 }
 
+/// @brief A state of SD with every component equal to `value`, shaped like `like`, e.g. a relative
+/// tolerance.
+template<typename SD, typename T>
+real_state_t<T, SD> uniform_like(const state_t<T, SD>& like, const T& value){
+    real_state_t<T, SD> out{};
+    SD::state_dtor::resize_like(out, like);
+    SD::state_dtor::for_each([&value](T& out_i){ out_i = value; }, out);
+    return out;
+}
+
 /// @brief An rhs-state of SD with every component equal to `value`, of the shape of the rhs at
-/// the state `like`, e.g. a tolerance or a step for finite differences.
+/// the state `like`, e.g. an absolute tolerance or a step for finite differences.
 template<typename SD, typename T>
 real_rhs_t<T, SD> uniform_rhs_like(const state_t<T, SD>& like, const T& value){
     real_rhs_t<T, SD> out{};
     SD::resize_like(out, like);
     SD::rhs_dtor::for_each([&value](T& out_i){ out_i = value; }, out);
     return out;
+}
+
+/// @brief The tolerances of a solver over SD: rtol weighs the size of each coordinate, so it has
+/// the shape of a state, and atol bounds the errors, displacements, so it has that of an rhs-state.
+template<typename SD, typename T>
+struct Tolerances{
+    real_state_t<T, SD> rtol;
+    real_rhs_t<T, SD> atol;
+};
+
+/// @brief Tolerances of `rtol` and `atol` in every component, for the states shaped like `like`.
+template<typename SD, typename T>
+Tolerances<SD, T> uniform_tolerances(const state_t<T, SD>& like, const T& rtol, const T& atol){
+    return {.rtol = uniform_like<SD, T>(like, rtol), .atol = uniform_rhs_like<SD, T>(like, atol)};
+}
+
+/// @brief Tolerances of `value` in every component of both.
+template<typename SD, typename T>
+Tolerances<SD, T> uniform_tolerances(const state_t<T, SD>& like, const T& value){
+    return uniform_tolerances<SD, T>(like, value, value);
 }
 
 /// @brief The state of a variational solver over SD: the main state, and its deviation vector, an
