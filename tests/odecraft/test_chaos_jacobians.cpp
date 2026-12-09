@@ -14,15 +14,21 @@ using ode::SolverPolicy;
 using ode::JacPolicy;
 using ode::contracts::VarSD;
 
-/// @brief The nonlinear system with dual numbers of every order for a Rhs of its own state descriptor
+/// @brief The nonlinear system with dual numbers of every order for a Rhs of its own system descriptor
 /// only: the second-order duals path, rather than the directional one a fully generic Rhs takes.
 template<typename T, typename SD>
 struct NonlinearSecondOrderOnly {
-    void Rhs(state_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Nonlinear::Rhs(out, t, q); }
+    void Rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Nonlinear::Rhs(out, t, q); }
 
     template<int Order>
-    void Rhs(ode::dual_state_t<T, SD, Order>& out, const T& t, const ode::seed_state_t<T, SD, Order>& q) const { Nonlinear::Rhs(out, t, q); }
+    void Rhs(ode::dual_rhs_t<T, SD, Order>& out, const T& t, const ode::seed_state_t<T, SD, Order>& q) const { Nonlinear::Rhs(out, t, q); }
 };
+
+/// @brief A tolerance of the variational solvers over SD, `value` in every component, shaped like q
+template<typename SD, typename T>
+real_rhs_t<T, VarSD<SD>> var_tolerance(const var_state_t<SD, T>& q, double value){
+    return {.main = uniform_rhs_like<SD, T>(q.main, T(value)), .variation = uniform_rhs_like<SD, T>(q.main, T(value))};
+}
 
 template<typename SD, typename T>
 var_state_t<SD, T> sample_point(){
@@ -38,7 +44,7 @@ T sample_time(){
 template<typename SD, typename T, typename OdeType>
 auto variational_solver_of(OdeType ode, double atol = 1e-8){
     const auto q = sample_point<SD, T>();
-    const auto tol = var_state_t<SD, T>{.main = uniform_like<SD, T>(q.main, T(atol)), .variation = uniform_like<SD, T>(q.main, T(atol))};
+    const auto tol = var_tolerance<SD, T>(q, atol);
     return ode::chaos::getVariationalSolver<SolverPolicy::Static, SD>(tags::RK45{}, std::move(ode), sample_time<T>(), q, T(1), tol, tol);
 }
 
@@ -46,9 +52,9 @@ auto variational_solver_of(OdeType ode, double atol = 1e-8){
 template<typename SD, typename T>
 struct Exact {
     jacmat_t<T, SD> J, B;
-    state_t<T, SD> f, Jdq;
+    rhs_t<T, SD> f, Jdq;
 
-    Exact() : J(make_jacmat<SD, T>(sample_point<SD, T>().main)), B(J), f(sample_point<SD, T>().main), Jdq(f) {
+    Exact() : J(make_jacmat<SD, T>(sample_point<SD, T>().main)), B(J), f(ode::rhs_like<SD>(sample_point<SD, T>().main)), Jdq(f) {
         const auto q = sample_point<SD, T>();
         Nonlinear::jacobian<SD, T>(J, sample_time<T>(), q.main);
         Nonlinear::jacobian_derivative<SD, T>(B, q.main, q.variation);
@@ -75,14 +81,14 @@ auto derivatives_of(const Solver& solver){
     solver.JacMain(J_main, sample_time<T>(), q.main);
     auto J_full = make_jacmat<VarSD<SD>, T>(q);
     solver.jac(J_full, sample_time<T>(), q);
-    auto rhs = q;
+    auto rhs = ode::rhs_like<VarSD<SD>>(q);
     solver.rhs(rhs, sample_time<T>(), q);
     return std::tuple{J_main, J_full, rhs};
 }
 
 template<typename Body>
 void for_each_kind(Body&& body){
-    for_each_type<StateKinds<2>>([&]<typename SD>(){
+    for_each_type<AllKinds<2>>([&]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
             body.template operator()<SD>();
         }
@@ -151,7 +157,7 @@ TEMPLATE_TEST_CASE("Variational Jacobians by explicit steps converge at second o
         const Exact<SD, T> exact;
         const auto q = sample_point<SD, T>();
         const auto errors_at = [&](double step){
-            const var_state_t<SD, T> dq_full{.main = uniform_like<SD, T>(q.main, T(step)), .variation = uniform_like<SD, T>(q.main, T(step))};
+            const rhs_t<T, VarSD<SD>> dq_full{.main = uniform_rhs_like<SD, T>(q.main, T(step)), .variation = uniform_rhs_like<SD, T>(q.main, T(step))};
             auto J = make_jacmat<VarSD<SD>, T>(q);
             solver.jac(J, sample_time<T>(), q, dq_full);
             return std::pair{max_matrix_error(J[0], exact.J, 2).value, max_matrix_error(J[1], exact.B, 2).value};
@@ -172,12 +178,12 @@ TEMPLATE_TEST_CASE("The main system of a variational solver is reached on its ow
     const auto q = sample_point<SD, T>();
 
     const auto solver = variational_solver_of<SD, T>(NonlinearWithJac<T, SD>{});
-    auto f = q.main;
+    auto f = ode::rhs_like<SD>(q.main);
     solver.RhsMain(f, sample_time<T>(), q.main);
     CHECK(same_state<SD>(f, exact.f));
 
     // and through the virtual interface of a chaotic solver
-    const auto tol = var_state_t<SD, T>{.main = uniform_like<SD, T>(q.main, T(1e-8)), .variation = uniform_like<SD, T>(q.main, T(1e-8))};
+    const auto tol = var_tolerance<SD, T>(q, 1e-8);
     auto boxed = ode::chaos::make_variational_solver<ode::UtilPolicy::Virtual, SD>(tags::RK45{}, NonlinearWithJac<T, SD>{}, sample_time<T>(), q, T(1), tol, tol);
     auto J = make_jacmat<SD, T>(q.main);
     boxed->get_jac_main(J, sample_time<T>(), q.main);
@@ -236,26 +242,32 @@ TEMPLATE_TEST_CASE("The differences of a variational system follow its tolerance
 }
 
 
-TEMPLATE_TEST_CASE("The variational state descriptor works on both halves of its states", "[chaos][contracts]", ODECRAFT_TEST_SCALARS){
+TEMPLATE_TEST_CASE("The variational descriptors work on both halves of their states", "[chaos][contracts]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     for_each_kind([]<typename SD>(){
         using V = VarSD<SD>;
+        using VT = typename V::state_dtor;
         auto a = make_var_state<SD, T>({1, 2}, {3, 4});
         const auto b = make_var_state<SD, T>({10, 20}, {30, 40});
 
         V::for_each([](T& a_i, const T& b_i){ a_i += b_i; }, a, b);
         CHECK(same_state<V>(a, make_var_state<SD, T>({11, 22}, {33, 44})));
-        CHECK(V::all_true([](const T& x){ return x > 10; }, a));
-        CHECK_FALSE(V::all_true([](const T& x){ return x > 30; }, a));
+        CHECK(VT::all_true([](const T& x){ return x > 10; }, a));
+        CHECK_FALSE(VT::all_true([](const T& x){ return x > 30; }, a));
         CHECK(size_of<V>(a) == 4);
         CHECK(to_double(V::template norm_sqr<T>(T(-2))) == 4);
 
         var_state_t<SD, T> resized{};
-        V::resize_like(resized, a);
+        VT::resize_like(resized, a);
         CHECK(size_of<V>(resized) == 4);
 
+        // and the rhs at a state, (f, J*delta_q), takes its shape from it
+        var_rhs_t<SD, T> f{};
+        V::resize_like(f, a);
+        CHECK(size_of<V>(f) == 4);
+
         std::ostringstream out;
-        V::console(out, a);
+        VT::console(out, a);
         CHECK(out.str() == "11 22\n33 44");
     });
 }
@@ -270,18 +282,19 @@ TEMPLATE_TEST_CASE("The variational Jacobian descriptor solves with its block lo
         auto M = make_jacmat<VarSD<SD>, T>(like);
         M[0](0, 0) = 2; M[0](0, 1) = 1; M[0](1, 0) = 1; M[0](1, 1) = 3;
         M[1](0, 0) = 1; M[1](0, 1) = 0; M[1](1, 0) = 2; M[1](1, 1) = 1;
-        const auto x = make_var_state<SD, T>({1, -1}, {2, 0.5});
+        // It acts on rhs-states: displacements of the state, (delta_q, its variation)
+        const auto x = make_var_rhs<SD, T>({1, -1}, {2, 0.5});
 
         // M x = (A x.main, C x.main + A x.variation) = ((1, -2), (1 + 4.5, 1 + 3.5))
-        auto b = like;
+        auto b = ode::rhs_like<VarSD<SD>>(like);
         JD::linalg::dot(b, M, x);
-        CHECK_THAT(max_error<VarSD<SD>>(b, make_var_state<SD, T>({1, -2}, {5.5, 4.5})), IsAtMost(tol));
+        CHECK_THAT(max_error<VarSD<SD>>(b, make_var_rhs<SD, T>({1, -2}, {5.5, 4.5})), IsAtMost(tol));
 
         SECTION("lu_solve inverts dot"){
             typename JD::linalg::pivots_type piv{};
             auto LU = M;
             REQUIRE(JD::linalg::lu_factor(LU, piv));
-            auto solved = like;
+            auto solved = ode::rhs_like<VarSD<SD>>(like);
             JD::linalg::lu_solve(solved, LU, piv, b);
             CHECK_THAT(max_error<VarSD<SD>>(solved, x), IsAtMost(tol));
             JD::linalg::lu_solve(b, LU, piv, b);   // in place

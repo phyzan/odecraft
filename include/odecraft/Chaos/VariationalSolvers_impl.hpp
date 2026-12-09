@@ -9,31 +9,32 @@ namespace ode::chaos{
 // ============================ VariationalODE ==============================
 
 template<typename T, typename SD, typename OdeType>
-VariationalOdeSys<T, SD, OdeType>::VariationalOdeSys(OdeType ode, const State& q0, const RealState& atol) : ode_(std::move(ode)), atol_(atol.main),
-    x_scratch_(q0.main), y1_scratch_(q0.main), y2_scratch_(q0.main), col_scratch_(q0.main) {
+VariationalOdeSys<T, SD, OdeType>::VariationalOdeSys(OdeType ode, const State& q0, const RealRhs& atol) : ode_(std::move(ode)), atol_(atol.main),
+    y_scratch_(q0.main), ydot1_scratch_(rhs_like<SD>(q0.main)), ydot2_scratch_(rhs_like<SD>(q0.main)), col_scratch_(rhs_like<SD>(q0.main)) {
 
+    // The seeds and the inputs of duals are states, and what the main Rhs writes from them rhs-states
     if constexpr (AD_RHS){
-        decltype(auto) duals = dual1_scratch_.get();
-        decltype(auto) seeds = seed1_scratch_.get();
+        decltype(auto) duals = ydot_dual1_scratch_.get();
+        decltype(auto) seeds = y_seed1_scratch_.get();
         SD::resize_like(duals, q0.main);
-        SD::resize_like(seeds, q0.main);
+        SD::state_dtor::resize_like(seeds, q0.main);
     }
 
     if constexpr (AD_DIR || AD_JAC_DIR){
-        decltype(auto) dir_in = dir_in_scratch_.get();
-        SD::resize_like(dir_in, q0.main);
+        decltype(auto) dir_in = y_dir_scratch_.get();
+        SD::state_dtor::resize_like(dir_in, q0.main);
     }
 
     if constexpr (AD_DIR){
-        decltype(auto) dir_out = dir_out_scratch_.get();
+        decltype(auto) dir_out = ydot_dir_scratch_.get();
         SD::resize_like(dir_out, q0.main);
     }
 
     if constexpr (AD_JAC_DIR){
-        decltype(auto) duals = jac_out_scratch_.get();
-        decltype(auto) seeds = jac_seed_scratch_.get();
+        decltype(auto) duals = ydot_jac_scratch_.get();
+        decltype(auto) seeds = y_jac_seed_scratch_.get();
         SD::resize_like(duals, q0.main);
-        SD::resize_like(seeds, q0.main);
+        SD::state_dtor::resize_like(seeds, q0.main);
     }
 
     if constexpr (JAC_RHS){
@@ -43,10 +44,10 @@ VariationalOdeSys<T, SD, OdeType>::VariationalOdeSys(OdeType ode, const State& q
     }
 
     if constexpr (AD_JAC){
-        decltype(auto) duals = dual2_scratch_.get();
-        decltype(auto) seeds = seed2_scratch_.get();
+        decltype(auto) duals = ydot_dual2_scratch_.get();
+        decltype(auto) seeds = y_seed2_scratch_.get();
         SD::resize_like(duals, q0.main);
-        SD::resize_like(seeds, q0.main);
+        SD::state_dtor::resize_like(seeds, q0.main);
     }
 
     const char* err_msg = "Variational ODE systems that do not provide a Jacobian function for the main ODE system require a non-zero `atol` to compute the stepsize for finite differences";
@@ -55,7 +56,7 @@ VariationalOdeSys<T, SD, OdeType>::VariationalOdeSys(OdeType ode, const State& q
     if constexpr (JP_MAIN == JacPolicy::Nullable){
         findiff_jac = (ode_.Jac == nullptr);
     }
-    if (findiff_jac && !SD::all_true([](const T& a){ return a != 0; }, atol_)){
+    if (findiff_jac && !SD::rhs_dtor::all_true([](const T& a){ return a != 0; }, atol_)){
         throw std::runtime_error(err_msg);
     }
 }
@@ -78,28 +79,28 @@ const OdeType& VariationalOdeSys<T, SD, OdeType>::ode() const{
 
 // inline: otherwise GCC keeps it out of line at -O3, and the steppers pay for the call on every evaluation
 template<typename T, typename SD, typename OdeType>
-inline void VariationalOdeSys<T, SD, OdeType>::Rhs(State& out, const T& t, const State& q) const{
+inline void VariationalOdeSys<T, SD, OdeType>::Rhs(RhsState& out, const T& t, const State& q) const{
     using S = value_t<T, SD>;
     if constexpr (AD_DIR){
         // One main Rhs call with duals that carry a single derivative, along delta_q: for
         // q + eps*delta_q, f_i is the value of each, and (J*delta_q)_i its derivative
         using D = detail::dir_dual_t<T, SD>;
-        decltype(auto) q_dir = dir_in_scratch_.get();
-        decltype(auto) f_dir = dir_out_scratch_.get();
-        SD::for_each([](D& x_i, const S& q_i, const S& dq_i){
-            x_i = D(q_i, typename D::state_type{dq_i});
+        decltype(auto) q_dir = y_dir_scratch_.get();
+        decltype(auto) f_dir = ydot_dir_scratch_.get();
+        SD::for_each([](D& q_dir_i, const S& q_i, const S& dq_i){
+            q_dir_i = D(q_i, typename D::state_type{dq_i});
         }, q_dir, q.main, q.variation);
         ode_.Rhs(f_dir, t, q_dir);
-        SD::for_each([](S& f_i, S& df_i, const D& y_i){
-            f_i = y_i.value();
-            df_i = y_i.grad()[0];
+        SD::for_each([](S& f_i, S& df_i, const D& f_dir_i){
+            f_i = f_dir_i.value();
+            df_i = f_dir_i.grad()[0];
         }, out.main, out.variation, f_dir);
     } else if constexpr (AD_RHS){
         // One main Rhs call with 1st order duals: f_i is the value of each, and (J*delta_q)_i
         // its gradient dotted with delta_q, without forming J
-        decltype(auto) out_duals = dual1_scratch_.get();
-        decltype(auto) seeds = seed1_scratch_.get();
-        xdiff::set_seeds<T, SD>(seeds, q.main);
+        decltype(auto) out_duals = ydot_dual1_scratch_.get();
+        decltype(auto) seeds = y_seed1_scratch_.get();
+        xdiff::set_seeds<S, typename SD::state_dtor>(seeds, q.main);
         ode_.Rhs(out_duals, t, seeds);
         SD::for_each([&q](S& f_i, S& df_i, const dual_t<T, SD, 1>& fi){
             f_i = fi.value();
@@ -141,13 +142,13 @@ void VariationalOdeSys<T, SD, OdeType>::Jac(JacMat& out, const T& t, const State
         // along delta_q. The gradient of f_i holds row i of J in its values, and row i of
         // dJ/dq*delta_q in their derivatives: no second derivatives along other directions
         using D = detail::dir_dual_t<T, SD>;
-        decltype(auto) q_dir = dir_in_scratch_.get();
-        decltype(auto) seeds = jac_seed_scratch_.get();
-        decltype(auto) out_duals = jac_out_scratch_.get();
-        SD::for_each([](D& x_i, const S& q_i, const S& dq_i){
-            x_i = D(q_i, typename D::state_type{dq_i});
+        decltype(auto) q_dir = y_dir_scratch_.get();
+        decltype(auto) seeds = y_jac_seed_scratch_.get();
+        decltype(auto) out_duals = ydot_jac_scratch_.get();
+        SD::for_each([](D& q_dir_i, const S& q_i, const S& dq_i){
+            q_dir_i = D(q_i, typename D::state_type{dq_i});
         }, q_dir, q.main, q.variation);
-        xdiff::set_seeds<D, SD, 1>(seeds, q_dir);
+        xdiff::set_seeds<D, typename SD::state_dtor, 1>(seeds, q_dir);
         ode_.Rhs(out_duals, t, seeds);
 
         const auto row_i = [](const detail::jac_dual_t<T, SD>& fi){
@@ -163,9 +164,9 @@ void VariationalOdeSys<T, SD, OdeType>::Jac(JacMat& out, const T& t, const State
     } else if constexpr (AD_JAC){
         // One main Rhs call with 2nd order duals. The gradient of f_i holds row i of J in its
         // values, and row i of dJ/dq*delta_q in its own gradients, dotted with delta_q
-        decltype(auto) out_duals = dual2_scratch_.get();
-        decltype(auto) seeds = seed2_scratch_.get();
-        xdiff::set_seeds<T, SD>(seeds, q.main);
+        decltype(auto) out_duals = ydot_dual2_scratch_.get();
+        decltype(auto) seeds = y_seed2_scratch_.get();
+        xdiff::set_seeds<S, typename SD::state_dtor>(seeds, q.main);
         ode_.Rhs(out_duals, t, seeds);
 
         const auto row_i = [](const dual_t<T, SD, 2>& fi){
@@ -199,12 +200,12 @@ void VariationalOdeSys<T, SD, OdeType>::JacMain(MainJacMat& out, const T& t, con
             this->jacmat_findiffs(out, t, q);
         }
     } else if constexpr (JP_MAIN == JacPolicy::Autodiff){
-        decltype(auto) out_duals = dual1_scratch_.get();
-        decltype(auto) seeds = seed1_scratch_.get();
-        xdiff::set_seeds<T, SD>(seeds, q);
+        decltype(auto) out_duals = ydot_dual1_scratch_.get();
+        decltype(auto) seeds = y_seed1_scratch_.get();
+        xdiff::set_seeds<S, typename SD::state_dtor>(seeds, q);
         ode_.Rhs(out_duals, t, seeds);
 
-        // Row i of the Jacobian is the gradient of f_i
+        // Row i of the Jacobian is the gradient of f_i, of the shape of the state
         SD::JD::for_each_row([](S& out_ij, const S& dfi_dqj){
             out_ij = dfi_dqj;
         }, [](const dual_t<T, SD, 1>& fi){
@@ -222,19 +223,19 @@ void VariationalOdeSys<T, SD, OdeType>::JacMain(MainJacMat& out, const T& t, con
 
 template<typename T, typename SD, typename OdeType>
 void VariationalOdeSys<T, SD, OdeType>::jacmat_findiffs(MainJacMat& mat, const T& t, const MainState& q) const{
-    decltype(auto) x = x_scratch_.get();
-    decltype(auto) y1 = y1_scratch_.get();
-    decltype(auto) y2 = y2_scratch_.get();
+    decltype(auto) y = y_scratch_.get();
+    decltype(auto) ydot1 = ydot1_scratch_.get();
+    decltype(auto) ydot2 = ydot2_scratch_.get();
     jac_approx_autostep<T, SD>(
-        [this](MainState& out_, const T& t_, const MainState& q_){
+        [this](MainRhsState& out_, const T& t_, const MainState& q_){
             this->ode_.Rhs(out_, t_, q_);
         },
-        mat, x, y1, y2, t, q, atol_
+        mat, y, ydot1, ydot2, t, q, atol_
     );
 }
 
 template<typename T, typename SD, typename OdeType>
-void VariationalOdeSys<T, SD, OdeType>::jvp_findiffs(MainState& out, const T& t, const State& q) const{
+void VariationalOdeSys<T, SD, OdeType>::jvp_findiffs(MainRhsState& out, const T& t, const State& q) const{
     // A central difference along delta_q, with the step that moves q by sqrt(EPS) of its scale,
     // max(atol, |q|) in the rms sense, as each column of jac_approx does along one axis
     using S = value_t<T, SD>;
@@ -261,23 +262,23 @@ void VariationalOdeSys<T, SD, OdeType>::jvp_findiffs(MainState& out, const T& t,
     }
 
     const T h = EPS_SQRT * sqrt(scale_sqr/dq_sqr);
-    decltype(auto) x = x_scratch_.get();
-    decltype(auto) y = y1_scratch_.get();
+    decltype(auto) y = y_scratch_.get();
+    decltype(auto) ydot = ydot1_scratch_.get();
 
-    SD::for_each([&h](S& x_i, const S& q_i, const S& dq_i){
-        x_i = q_i + h*dq_i;
-    }, x, q.main, q.variation);
-    ode_.Rhs(out, t, x);
+    SD::for_each([&h](S& y_i, const S& q_i, const S& dq_i){
+        y_i = q_i + h*dq_i;
+    }, y, q.main, q.variation);
+    ode_.Rhs(out, t, y);
 
-    SD::for_each([&h](S& x_i, const S& q_i, const S& dq_i){
-        x_i = q_i - h*dq_i;
-    }, x, q.main, q.variation);
-    ode_.Rhs(y, t, x);
+    SD::for_each([&h](S& y_i, const S& q_i, const S& dq_i){
+        y_i = q_i - h*dq_i;
+    }, y, q.main, q.variation);
+    ode_.Rhs(ydot, t, y);
 
     const T two_h = 2*h;
-    SD::for_each([&two_h](S& out_i, const S& y_i){
-        out_i = (out_i - y_i) / two_h;
-    }, out, y);
+    SD::for_each([&two_h](S& out_i, const S& ydot_i){
+        out_i = (out_i - ydot_i) / two_h;
+    }, out, ydot);
 }
 
 template<typename T, typename SD, typename OdeType>
@@ -297,9 +298,9 @@ void VariationalOdeSys<T, SD, OdeType>::delta_J(MainJacMat& mat, const T& t, con
     // giving h ~ EPS^(1/4) and an error of ~ sqrt(EPS).
     const T EPS_4TH = sqrt(sqrt(EPS));
 
-    decltype(auto) x = x_scratch_.get();
-    decltype(auto) y1 = y1_scratch_.get();
-    decltype(auto) y2 = y2_scratch_.get();
+    decltype(auto) y = y_scratch_.get();
+    decltype(auto) ydot1 = ydot1_scratch_.get();
+    decltype(auto) ydot2 = ydot2_scratch_.get();
     decltype(auto) col = col_scratch_.get();
 
     // The step along delta_q moves q by EPS^(1/4) of its scale, max(atol, |q|) in the rms sense
@@ -330,40 +331,40 @@ void VariationalOdeSys<T, SD, OdeType>::delta_J(MainJacMat& mat, const T& t, con
     // with f(a, b) evaluated at q + a*e_j + b*delta_q
     SD::JD::for_each_column([](S& mat_ij, const S& col_i){
         mat_ij = col_i;
-    }, [&](S& xj, const S& qj, const T& atol_j){
+    }, [&](S& yj, const S& qj, const T& atol_j){
 
         const T h_j = EPS_4TH * max_ref(atol_j, T(abs(qj)));
 
         // Along +delta_q
-        SD::for_each([&eps](S& x_i, const S& q_i, const S& dq_i){
-            x_i = q_i + eps*dq_i;
-        }, x, q.main, q.variation);
-        const S xj_plus = xj;
-        xj = xj_plus + h_j;
-        ode_.Rhs(y1, t, x);
-        xj = xj_plus - h_j;
-        ode_.Rhs(y2, t, x);
-        SD::for_each([](S& col_i, const S& y1_i, const S& y2_i){
-            col_i = y1_i - y2_i;
-        }, col, y1, y2);
+        SD::for_each([&eps](S& y_i, const S& q_i, const S& dq_i){
+            y_i = q_i + eps*dq_i;
+        }, y, q.main, q.variation);
+        const S yj_plus = yj;
+        yj = yj_plus + h_j;
+        ode_.Rhs(ydot1, t, y);
+        yj = yj_plus - h_j;
+        ode_.Rhs(ydot2, t, y);
+        SD::for_each([](S& col_i, const S& ydot1_i, const S& ydot2_i){
+            col_i = ydot1_i - ydot2_i;
+        }, col, ydot1, ydot2);
 
         // Along -delta_q
-        SD::for_each([&eps](S& x_i, const S& q_i, const S& dq_i){
-            x_i = q_i - eps*dq_i;
-        }, x, q.main, q.variation);
-        const S xj_minus = xj;
-        xj = xj_minus + h_j;
-        ode_.Rhs(y1, t, x);
-        xj = xj_minus - h_j;
-        ode_.Rhs(y2, t, x);
+        SD::for_each([&eps](S& y_i, const S& q_i, const S& dq_i){
+            y_i = q_i - eps*dq_i;
+        }, y, q.main, q.variation);
+        const S yj_minus = yj;
+        yj = yj_minus + h_j;
+        ode_.Rhs(ydot1, t, y);
+        yj = yj_minus - h_j;
+        ode_.Rhs(ydot2, t, y);
 
         const T four_h_eps = 4*h_j*eps;
-        SD::for_each([&four_h_eps](S& col_i, const S& y1_i, const S& y2_i){
-            col_i = (col_i - y1_i + y2_i) / four_h_eps;
-        }, col, y1, y2);
+        SD::for_each([&four_h_eps](S& col_i, const S& ydot1_i, const S& ydot2_i){
+            col_i = (col_i - ydot1_i + ydot2_i) / four_h_eps;
+        }, col, ydot1, ydot2);
 
         return std::tie(col);
-    }, std::tie(mat), x, q.main, atol_);
+    }, std::tie(mat), y, q.main, atol_);
 }
 // ==========================================================================
 
@@ -371,9 +372,9 @@ void VariationalOdeSys<T, SD, OdeType>::delta_J(MainJacMat& mat, const T& t, con
 // ============================ VariationalODE ==============================
 
 template<typename Stepper, typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::VariationalSolver(OdeType ode, T t0, State q0, T period, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events) :
+VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::VariationalSolver(OdeType ode, T t0, State q0, T period, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events) :
     Base(VariationalOdeSys<T, SD, OdeType>(std::move(ode), q0, atol), t0, normalized_ics(q0), std::move(rtol), atol, min_step, max_step, stepsize, dir, std::move(events)),
-    flag_state_(this->vector_ics()), current_scratch_(this->vector_ics()), period_(period), t_next_(t0+period*dir), t_last_(t0) {
+    flag_state_(this->vector_ics()), ycurrent_scratch_(this->vector_ics()), period_(period), t_next_(t0+period*dir), t_last_(t0) {
 
     if (period <= 0){
         throw std::runtime_error("The renormalization period must be positive");
@@ -408,9 +409,9 @@ T VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::stretching_number() c
         return T(0);
     }
     // TODO : cache the stretching number, since calling fill_current_vector interpolates every time.
-    decltype(auto) q = current_scratch_.get();
+    decltype(auto) q = ycurrent_scratch_.get();
     THIS->FillCurrentState(q);
-    return log(detail::state_norm<T, SD>(q.variation));
+    return log(detail::rhs_norm<T, SD>(q.variation));
 }
 
 template<typename Stepper, typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
@@ -451,7 +452,7 @@ void VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::Reset(){
 template<typename Stepper, typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
 bool VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::SetICs(T t0, State y0, T stepsize, int direction){
     // The norm of y0 must be non-zero
-    if (SD::all_true([](const value_t<T, SD>& v){
+    if (SD::rhs_dtor::all_true([](const value_t<T, SD>& v){
         // value_t itself is not guaranteed to be comparable to T
         return SD::norm_sqr(v) == 0;
     }, y0.variation)){
@@ -462,7 +463,7 @@ bool VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::SetICs(T t0, State
 }
 
 template<typename Stepper, typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::RhsMain(MainState& out, const T& t, const MainState& q) const{
+void VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::RhsMain(MainRhsState& out, const T& t, const MainState& q) const{
     this->ode().ode().Rhs(out, t, q);
 }
 
@@ -487,7 +488,7 @@ void VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::ReAdjust(const Sta
 // ----------------------------------------------------------------------------
 
 template<typename Stepper, typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::get_rhs_main(MainState& out, const T& t, const MainState& q) const{
+void VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::get_rhs_main(MainRhsState& out, const T& t, const MainState& q) const{
     RhsMain(out, t, q);
 }
 
@@ -537,7 +538,7 @@ pbox::Box<ChaoticSolver<T, SD, UP>> make_variational_solver(Stepper /*stepper*/,
 
 
 template<SolverPolicy SP, typename SD, typename Stepper, typename T, typename OdeType>
-auto getVariationalSolver(Stepper /*stepper*/, OdeType ode, T t0, state_t<T, VarSD<SD>> q0, T period, real_state_t<T, VarSD<SD>> rtol, real_state_t<T, VarSD<SD>> atol, T min_step, T max_step, T stepsize, int direction, EventList<T, state_t<T, VarSD<SD>>> events){
+auto getVariationalSolver(Stepper /*stepper*/, OdeType ode, T t0, state_t<T, VarSD<SD>> q0, T period, real_rhs_t<T, VarSD<SD>> rtol, real_rhs_t<T, VarSD<SD>> atol, T min_step, T max_step, T stepsize, int direction, EventList<T, state_t<T, VarSD<SD>>> events){
     return VariationalSolver<Stepper, T, SD, OdeType, SP, void>(std::move(ode), std::move(t0), std::move(q0), std::move(period), std::move(rtol), std::move(atol), min_step, max_step, stepsize, direction, std::move(events));
 }
 
@@ -557,7 +558,7 @@ bool VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::PerformStep(Args&&
         t_next_ = this->t_ics() + (++np + 1UL)*period_*d;
         THIS->FillCurrentState(flag_state_);
         logksi_last_ = logksi_;
-        logksi_ += log(detail::state_norm<T, SD>(flag_state_.variation));
+        logksi_ += log(detail::rhs_norm<T, SD>(flag_state_.variation));
         detail::normalized<T, SD>(flag_state_.variation, flag_state_.variation);
         flagged = true;
         return true;

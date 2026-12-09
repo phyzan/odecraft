@@ -6,8 +6,8 @@
  *
  * Everything in `ode::crafted` is the header-only `ode` interface with every template
  * parameter but the scalar type `T` pinned down: the state has a dynamic shape and dims
- * (contracts::TensorDescriptor<ndspan::Layout::C>) and every callable is type-erased into a std::function (rhs_t,
- * objfun_t, observer_t, ...).
+ * (contracts::TensorDescriptor<ndspan::Layout::C>) and every callable is type-erased into a std::function (rhsfunc_t,
+ * maskfunc_t, objfun_t, observer_t, ...).
  * That leaves `T` as the only parameter left to instantiate, and the library ships those
  * instantiations for specific scalar types, so a translation unit that only uses
  * `ode::crafted` never has to compile a solver itself.
@@ -58,17 +58,19 @@ mpfr_prec_t get_default_prec();
 // The states every compiled template is fixed to.
 // ---------------------------------------------------------------------------
 
-/// @brief The State Descriptor of the compiled interface: dynamic shape and dims.
+/// @brief The System Descriptor of the compiled interface: dynamic shape and dims. Its states are
+/// their own rhs-states, so the rhs of a State<T> is a State<T> too.
 using SD = ::ode::contracts::TensorDescriptor<ndspan::Layout::C>;
 
-/// @brief The State Descriptor of the variational solvers built on SD.
+/// @brief The System Descriptor of the variational solvers built on SD.
 using VarSD = ::ode::contracts::VarSD<SD>;
 
 /// @brief A state: contiguous, and both its shape and its number of dims are runtime values.
 template<typename T>
 using State = ::ode::state_t<T, SD>;
 
-/// @brief The state of a variational solver: `.main` and `.variation`, both a State<T>.
+/// @brief The state of a variational solver: `.main` and `.variation`, both a State<T>. It is its
+/// own rhs-state too.
 template<typename T>
 using VarState = ::ode::state_t<T, VarSD>;
 
@@ -79,11 +81,15 @@ using JacMat = ::ode::jacmat_t<T, SD>;
 
 // ---------------------------------------------------------------------------
 // Type-erased callables. These are the signatures every compiled template is fixed to.
-// S is the state they act on: State<T>, or VarState<T> around a variational solver.
+// S is the state they act on: State<T>, or VarState<T> around a variational solver. Either is its
+// own rhs-state.
 // ---------------------------------------------------------------------------
 
 template<typename T, typename S = State<T>>
-using rhs_t = ::ode::rhs_t<T, S>;           // void(S& out, T t, const S& q)
+using rhsfunc_t = ::ode::rhsfunc_t<T, S, S>;        // void(S& out, T t, const S& q)
+
+template<typename T, typename S = State<T>>
+using maskfunc_t = ::ode::maskfunc_t<T, S>;         // void(S& out, T t, const S& q), an event's mask
 
 template<typename T>
 using jac_t = std::function<void(JacMat<T>& out, T t, const State<T>& q)>;
@@ -110,7 +116,7 @@ using observer_t = ::ode::observer_t<T, S>; // bool(const T& t, const S& q, cons
  *       See ode::OdeData for the full explanation.
  */
 template<typename T>
-using ode_t = ::ode::OdeData<rhs_t<T>, jac_t<T>>;
+using ode_t = ::ode::OdeData<rhsfunc_t<T>, jac_t<T>>;
 
 
 // ---------------------------------------------------------------------------

@@ -1,35 +1,23 @@
 #pragma once
 
-#include "ndspan/core/arrays.hpp"
-#include "ndspan/core/layoutmap.hpp"
-#include "odecraft/Toolkit/Tools.hpp"
-#include "xdiff/dual/std_impl.hpp"
+
 #include <odecraft/Toolkit/Toolkit.hpp>
 
 
 namespace ode::contracts{
 
-
-namespace detail{
-
-template<typename SD>
+// ArrayGetter must have a using type<T>, and a resize_like
+template<typename ArrayGetter>
 struct ArrayStateDescriptor{
 
-    // 0 for a runtime size: a 0 in Shape, or no Shape at all (the dims are then runtime too)
-
-    template<typename T>
-    using value_type = T;
+    template<typename S>
+    using state_type = typename ArrayGetter::template type<S>;
 
     template<typename F, typename U, typename... Rest>
     static void for_each(F&& f, U&& proto, Rest&&... rest){
         for (size_t i = 0; i < proto.size(); i++){
             f(proto[i], rest[i]...);
         }
-    }
-
-    template<typename T>
-    static T norm_sqr(const value_type<T>& s){
-        return s*s;
     }
 
     template<typename F>
@@ -42,6 +30,11 @@ struct ArrayStateDescriptor{
         return true;
     }
 
+    template<typename To, typename From>
+    static void resize_like(state_type<To>& dst, const state_type<From>& ref){
+        ArrayGetter::resize_like(dst, ref);
+    }
+
     static std::ostream& console(std::ostream& out, const auto& state){
         for (size_t i = 0; i < state.size(); ++i){
             out << (i > 0 ? " " : "") << state[i];
@@ -51,23 +44,22 @@ struct ArrayStateDescriptor{
 
 }; // struct ArrayTypeDescriptor
 
-} // namespace ode::contracts::detail
 
-
-template<size_t N, typename ArrayTypeDescriptor, ndspan::Layout LY>
+// The dense N x N Jacobian of the system SD, J(i, j) = df_i/dq_j, which acts on its rhs-states
+template<size_t N, typename SD, ndspan::Layout LY>
 struct JacobianDescriptor{
 
     template<typename S>
     using jacobian_matrix = ndspan::Array2D<S, N, N, LY>;
 
     template<typename S>
-    using state_type = typename ArrayTypeDescriptor::template state_type<S>;
+    using rhs_type = typename SD::template rhs_type<S>;
 
     template<typename T>
-    using value_type = typename ArrayTypeDescriptor::template value_type<T>;
+    using value_type = typename SD::template value_type<T>;
 
     template<typename S, typename From>
-    static void resize_like(jacobian_matrix<S>& J, const state_type<From>& ref){
+    static void resize_like(jacobian_matrix<S>& J, const From& ref){
         if constexpr (N == 0){
             J.resize(ref.size(), ref.size());
         }
@@ -86,7 +78,7 @@ struct JacobianDescriptor{
     // out = std::tie(J_0, J_1, ...): g returns column j of every J_k as a tuple
     template<typename Prim, typename Sec, typename... J, typename... Q>
     static void for_each_column(Prim&& f, Sec&& g, std::tuple<J&...> out, Q&&... states){
-        // Q... are state_type<something>, such that g(states[j]...) -> tuple of state_type<something_else>
+        // Q... are states and rhs-states in any mix, such that g(states[j]...) -> tuple of rhs-states
         const size_t n = rows(std::get<0>(out));
         for (size_t j = 0; j < n; ++j){
             decltype(auto) cols_j = g(states[j]...);
@@ -97,11 +89,12 @@ struct JacobianDescriptor{
         }
     }
 
-    template<typename Prim, typename Sec, typename... J, typename... Q>
-    static void for_each_row(Prim&& f, Sec&& g, std::tuple<J&...> out, Q&&... states){
+    // The same transposed: F... are rhs-states, such that g(rhs_states[i]...) -> tuple of state-shaped rows
+    template<typename Prim, typename Sec, typename... J, typename... F>
+    static void for_each_row(Prim&& f, Sec&& g, std::tuple<J&...> out, F&&... rhs_states){
         const size_t n = rows(std::get<0>(out));
         for (size_t i = 0; i < n; ++i){
-            decltype(auto) rows_i = g(states[i]...);
+            decltype(auto) rows_i = g(rhs_states[i]...);
             static_assert(std::tuple_size_v<std::remove_cvref_t<decltype(rows_i)>> == sizeof...(J), "g must return one row per matrix");
             [&]<size_t... k>(std::index_sequence<k...>){
                 (fill_row(f, std::get<k>(out), i, std::get<k>(rows_i)), ...);
@@ -118,14 +111,14 @@ struct JacobianDescriptor{
         }
     }
 
-    // The loops run down the columns, which are contiguous
+    // The loops run down the columns, which are contiguous. The vectors are rhs-states.
     struct linalg{
 
         using pivots_type = std::conditional_t<(N > 0), std::array<size_t, N>, std::vector<size_t>>;
 
         // out = J * v, a sum of the columns of J. out must not be v.
         template<typename T>
-        static void dot(state_type<value_type<T>>& out, const jacobian_matrix<value_type<T>>& J, const state_type<value_type<T>>& v){
+        static void dot(rhs_type<value_type<T>>& out, const jacobian_matrix<value_type<T>>& J, const rhs_type<value_type<T>>& v){
             using S = value_type<T>;
             const size_t n = rows(J);
             const S* a = J.data();
@@ -143,7 +136,7 @@ struct JacobianDescriptor{
 
         // out += a*J*v, the columns of J scaled by a*v. out must not be v.
         template<typename T>
-        static void dot_add(state_type<value_type<T>>& out, const T& a, const jacobian_matrix<value_type<T>>& J, const state_type<value_type<T>>& v){
+        static void dot_add(rhs_type<value_type<T>>& out, const T& a, const jacobian_matrix<value_type<T>>& J, const rhs_type<value_type<T>>& v){
             using S = value_type<T>;
             const size_t n = rows(J);
             const S* M = J.data();
@@ -227,7 +220,7 @@ struct JacobianDescriptor{
 
         // x = A^-1 * b, from the LU and piv that lu_factor wrote. x may be b.
         template<typename T>
-        static void lu_solve(state_type<value_type<T>>& x, const jacobian_matrix<value_type<T>>& LU, const pivots_type& piv, const state_type<value_type<T>>& b){
+        static void lu_solve(rhs_type<value_type<T>>& x, const jacobian_matrix<value_type<T>>& LU, const pivots_type& piv, const rhs_type<value_type<T>>& b){
             using S = value_type<T>;
             const size_t n = rows(LU);
             const S* a = LU.data();
@@ -298,63 +291,142 @@ private:
 };
 
 
-template<ndspan::Layout LY, size_t... Shape>
-struct TensorDescriptor : detail::ArrayStateDescriptor<TensorDescriptor<LY, Shape...>>{
+template<typename StateGetter, typename RhsGetter, size_t N>
+struct ArraySystemDescriptor{
 
-    using Base = detail::ArrayStateDescriptor<TensorDescriptor<LY, Shape...>>;
+    using state_dtor = ArrayStateDescriptor<StateGetter>;
+    using rhs_dtor = ArrayStateDescriptor<RhsGetter>;
 
-    // 0 for a runtime size: a 0 in Shape, or no Shape at all (the dims are then runtime too)
-    static constexpr size_t SIZE = (sizeof...(Shape) == 0) ? 0 : (Shape*...*1);
+    template<typename S>
+    using state_type = state_dtor::template state_type<S>;
+
+    template<typename S>
+    using rhs_type = rhs_dtor::template state_type<S>;
 
     template<typename T>
     using value_type = T;
 
+    template<typename T>
+    static T norm_sqr(const value_type<T>& s){
+        return s*s;
+    }
+
+    template<typename F, typename U, typename... Rest>
+    static void for_each(F&& f, U&& proto, Rest&&... rest){
+        for (size_t i = 0; i < proto.size(); i++){
+            f(proto[i], rest[i]...);
+        }
+    }
+
+    // ----------- Override -----------
+    template<typename To, typename From>
+    static void resize_like(rhs_type<To>& dst, const state_type<From>& ref){}
+    // --------------------------------
+
+    using JD = JacobianDescriptor<N, ArraySystemDescriptor<StateGetter, RhsGetter, N>, ndspan::Layout::F>;
+
+};
+
+// ---------------- Application on arbitrary rank Tensors ------------------
+
+namespace detail{
+
+constexpr size_t getSize(const auto... shape){
+    if constexpr (sizeof...(shape) == 0){
+        return 0;
+    } else {
+        return (shape*...*1);
+    }
+}
+
+template<ndspan::Layout LY, size_t... Shape>
+struct TensorGetter{
+
+    static constexpr size_t SIZE = getSize(Shape...);
+
     template<typename U>
-    using state_type = ndspan::Array<U, ndspan::Allocation::Auto, LY, Shape...>;
+    using type = ndspan::Array<U, ndspan::Allocation::Auto, LY, Shape...>;
 
     template<typename To, typename From>
-    static void resize_like(state_type<To>& dst, const state_type<From>& ref){
+    static void resize_like(type<To>& dst, const type<From>& ref){
+        if constexpr (SIZE == 0){
+            dst.resize(ref.shape(), ref.ndim());
+        }
+    }
+};
+
+} // namespace ode::contracts::detail
+
+template<ndspan::Layout LY, size_t... Shape>
+struct TensorDescriptor : ArraySystemDescriptor<detail::TensorGetter<LY, Shape...>, detail::TensorGetter<LY, Shape...>, detail::getSize(Shape...)> {
+
+    static constexpr size_t SIZE = detail::getSize(Shape...);
+
+    using Base = ArraySystemDescriptor<detail::TensorGetter<LY, Shape...>, detail::TensorGetter<LY, Shape...>, SIZE>;
+    
+    template<typename S>
+    using rhs_type = typename Base::template rhs_type<S>;
+
+    template<typename S>
+    using state_type = typename Base::template state_type<S>;
+
+    template<typename To, typename From>
+    static void resize_like(rhs_type<To>& dst, const state_type<From>& ref){
         if constexpr (SIZE == 0){
             dst.resize(ref.shape(), ref.ndim());
         }
     }
 
-    // Override these so that they first go through the template substitution
-    // becase Base has to use `auto` (compilers complain for incomplete types)
-    template<typename F, typename V>
-    static bool all_true(F&& f, const state_type<V>& state){
-        return Base::all_true(std::forward<F>(f), state);
-    }
+}; // struct TensorDescriptor
 
-    template<typename V>
-    static std::ostream& console(std::ostream& out, const state_type<V>& state){
-        return Base::console(out, state);
-    }
 
-    using JD = JacobianDescriptor<SIZE, TensorDescriptor<LY, Shape...>, ndspan::Layout::F>;
+// ---------------- Application on simple vectors ------------------
 
-}; // struct TensorState
-
+namespace detail{
 
 template<size_t N>
-struct VectorDescriptor : std::conditional_t<(N > 0), xdiff::StaticState<N>, xdiff::DynamicState>, detail::ArrayStateDescriptor<VectorDescriptor<N>>{
+struct VectorGetter{
 
-    using XBase = std::conditional_t<(N > 0), xdiff::StaticState<N>, xdiff::DynamicState>;
-    using SBase = detail::ArrayStateDescriptor<VectorDescriptor<N>>;
+    template<typename U>
+    using type = std::array<U, N>;
 
-    template<typename S>
-    using state_type = typename XBase::template state_type<S>;
+    template<typename To, typename From>
+    static void resize_like(type<To>& dst, const type<From>& ref){}
+};
 
-    using SBase::for_each; // or XBase, they are the same
-    using SBase::all_true;
-    using SBase::console;
+template<>
+struct VectorGetter<0>{
 
-    using JD = JacobianDescriptor<N, VectorDescriptor<N>, ndspan::Layout::F>;
+    template<typename U>
+    using type = std::vector<U>;
+
+    template<typename To, typename From>
+    static void resize_like(type<To>& dst, const type<From>& ref){
+        dst.resize(ref.size());
+    }
 };
 
 
+} // namespace ode::contracts::detail
 
+template<size_t N>
+struct VectorDescriptor : ArraySystemDescriptor<detail::VectorGetter<N>, detail::VectorGetter<N>, N> {
 
+    using Base = ArraySystemDescriptor<detail::VectorGetter<N>, detail::VectorGetter<N>, N>;
+    
+    template<typename S>
+    using rhs_type = typename Base::template rhs_type<S>;
 
+    template<typename S>
+    using state_type = typename Base::template state_type<S>;
+
+    template<typename To, typename From>
+    static void resize_like(rhs_type<To>& dst, const state_type<From>& ref){
+        if constexpr (N == 0){
+            dst.resize(ref.size());
+        }
+    }
+
+}; // struct VectorDescriptor
 
 } // namespace ode::contracts

@@ -294,8 +294,8 @@ private:
     T                       start_;
 protected:
     /// @brief Auxiliary state for intermediate calculations.
-    worker_t<State>         worker_;
-    /// @brief User object pointer passed to callbacks.
+    worker_t<State>         y_scratch_;
+    
 private:
     MaskFunc                mask_;
     size_t                  counter_ = 0;
@@ -512,7 +512,7 @@ public:
         * @param t_new Time at interval end.
         * @param q_old State vector at t_old.
         * @param q_new State vector at t_new.
-        * @param f Interpolation function (T* out, const T& t) -> void to compute state at intermediate times (for masked events).
+        * @param f Interpolation function (State& out, const T& t) -> void to compute state at intermediate times (for masked events).
      */
     template<isStateInterp<T, State> Callable>
     bool                    detect_all_between(
@@ -538,7 +538,7 @@ private:
     std::vector<size_t>                     detection_order;  // Indices of events sorted by detection time after detect_all_between() is called.
     std::vector<bool>                       located;
     MaskedState<T, State>                   masked_data;
-    worker_t<State>                         worker_;       // Auxiliary state for intermediate calculations during detection.
+    worker_t<State>                         y_scratch_;    // Auxiliary state for intermediate calculations during detection.
     size_t                                  detections = 0;
     bool                                    has_masked_state = false;
 };
@@ -560,7 +560,7 @@ inline BoxedEvent<T, State> make_precise_event(std::string name, Target obj_fun,
     return pbox::make_box<PreciseEvent<T, State, Target, std::nullptr_t, EventPolicy::Virtual>>(std::move(name), std::move(obj_fun), std::move(event_tol), dir);
 }
 
-template<typename T, typename State, isObjFun<T, State> Target, isRhsFunc<T, State> MaskFunc>
+template<typename T, typename State, isObjFun<T, State> Target, isMaskFunc<T, State> MaskFunc>
 inline BoxedEvent<T, State> make_precise_event(std::string name, Target obj_fun, T event_tol, int dir, MaskFunc mask, bool delay_mask=false){
     return pbox::make_box<PreciseEvent<T, State, Target, MaskFunc, EventPolicy::Virtual>>(
         std::move(name),
@@ -578,7 +578,7 @@ inline BoxedEvent<T, State> make_periodic_event(std::string name, T period){
     return pbox::make_box<PeriodicEvent<T, State>>(std::move(name), std::move(period));
 }
 
-template<typename T, typename State, isRhsFunc<T, State> MaskFunc>
+template<typename T, typename State, isMaskFunc<T, State> MaskFunc>
 inline BoxedEvent<T, State> make_periodic_event(std::string name, T period, MaskFunc mask, bool delay_mask=false){
     return pbox::make_box<PeriodicEvent<T, State, MaskFunc>>(
         std::move(name),

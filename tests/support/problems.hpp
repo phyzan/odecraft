@@ -52,7 +52,7 @@ struct Oscillator {
 /// @brief The oscillator for states of SD only: no autodiff, so the solvers use finite differences.
 template<typename T, typename SD>
 struct PlainOscillator {
-    void Rhs(state_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Oscillator::Rhs(out, t, q); }
+    void Rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Oscillator::Rhs(out, t, q); }
 };
 
 /// @brief The oscillator with its exact Jacobian (JacPolicy::Exact).
@@ -145,7 +145,7 @@ struct Nonlinear {
 
     /// @brief B(i, j) = sum_k d^2 f_i / (dq_j dq_k) * dq_k, the derivative of J along dq
     template<typename SD, typename T>
-    static void jacobian_derivative(jacmat_t<T, SD>& B, const state_t<T, SD>& q, const state_t<T, SD>& dq){
+    static void jacobian_derivative(jacmat_t<T, SD>& B, const state_t<T, SD>& q, const rhs_t<T, SD>& dq){
         const T e = exp(-q[1]);
         B(0, 0) = T(-sin(q[0])*dq[0]) + dq[1];
         B(0, 1) = dq[0];
@@ -169,7 +169,7 @@ double own_jacobian_rounding(){
 /// @brief The nonlinear system for states of SD only (JacPolicy::Approx).
 template<typename T, typename SD>
 struct PlainNonlinear {
-    void Rhs(state_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Nonlinear::Rhs(out, t, q); }
+    void Rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Nonlinear::Rhs(out, t, q); }
 };
 
 /// @brief The nonlinear system with its exact Jacobian (JacPolicy::Exact).
@@ -181,12 +181,12 @@ struct NonlinearWithJac : PlainNonlinear<T, SD> {
 /// @brief The nonlinear system as type-erased callables, with a Jacobian that may be null (JacPolicy::Nullable).
 template<typename T, typename SD>
 using NullableNonlinear = ode::OdeData<
-    std::function<void(state_t<T, SD>&, T, const state_t<T, SD>&)>,
+    std::function<void(rhs_t<T, SD>&, T, const state_t<T, SD>&)>,
     std::function<void(jacmat_t<T, SD>&, T, const state_t<T, SD>&)>>;
 
 template<typename T, typename SD>
 NullableNonlinear<T, SD> nullable_nonlinear(bool with_jacobian){
-    NullableNonlinear<T, SD> ode{.Rhs = [](state_t<T, SD>& out, T t, const state_t<T, SD>& q){ Nonlinear::Rhs(out, t, q); }};
+    NullableNonlinear<T, SD> ode{.Rhs = [](rhs_t<T, SD>& out, T t, const state_t<T, SD>& q){ Nonlinear::Rhs(out, t, q); }};
     if (with_jacobian){
         ode.Jac = [](jacmat_t<T, SD>& J, T t, const state_t<T, SD>& q){ Nonlinear::jacobian<SD, T>(J, t, q); };
     }
@@ -224,7 +224,7 @@ struct Saddle {
 
 template<typename T, typename SD>
 struct PlainSaddle {
-    void Rhs(state_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Saddle::Rhs(out, t, q); }
+    void Rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Saddle::Rhs(out, t, q); }
 };
 
 template<typename T, typename SD>

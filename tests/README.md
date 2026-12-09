@@ -58,7 +58,7 @@ Clang from 13.
 |---|---|
 | `odecraft/test_steppers.cpp` | Every stepper against exact solutions, forward and backward: orders of convergence, tolerance proportionality, full-precision steps, stiffness |
 | `odecraft/test_precision.cpp` | Extended precision: long double, mpreal, LazyType |
-| `odecraft/test_state_descriptors.cpp` | State descriptors: runtime- and static-sized states, tensor layouts, Jacobian linear algebra |
+| `odecraft/test_state_descriptors.cpp` | System descriptors: runtime- and static-sized states, tensor layouts, Jacobian linear algebra, states and rhs-states of distinct types |
 | `odecraft/test_solver_lifecycle.cpp` | Construction, `advance*`, observers, checkpoints, `SetICs`, `Reset`, `clone`, interpolators |
 | `odecraft/test_solver_failure.cpp` | Stopped solvers: their collapsed states, no interpolation, no advancing |
 | `odecraft/test_jacobians.cpp` | Autodiff, exact and finite-difference Jacobians, with explicit or automatic steps |
@@ -71,7 +71,7 @@ Clang from 13.
 | `odecraft/test_toolkit.cpp`, `test_univariate_interpolation.cpp` | Numerical tools, and the dense-output interpolators |
 | `odecraft/test_nd_interpolation.cpp`, `test_vector_fields.cpp` | Regular and scattered N-dimensional interpolation, Delaunay triangulations, vector fields and streamlines |
 | `crafted/*.cpp` | The whole `ode::crafted` interface, over the scalar types it ships |
-| `support/` | Shared helpers: scalar types and error matchers, test problems with exact solutions, stepper settings, sampled grids |
+| `support/` | Shared helpers: scalar types and error matchers, system descriptors, test problems with exact solutions, stepper settings, sampled grids |
 
 ## Writing tests
 
@@ -91,6 +91,10 @@ Clang from 13.
   the method. They are not fitted to a run.
 - **Loops over steppers or state kinds** run at compile time with one `DYNAMIC_SECTION` each,
   so a failure names its case.
+- **States and rhs-states.** Build each as what it is, with `make_state` or `make_rhs`
+  (`uniform_rhs_like`): an rhs-state is a displacement, such as dq/dt, a step or a deviation
+  vector, and a tolerance has its shape. In `AllKinds` and `SplitKinds` (`support/states.hpp`) the states
+  and rhs-states of a system are distinct types, so taking one for the other does not compile.
 - **Names.** Test names must not contain commas, which Catch2's command line reads as
   separators.
 - **Lambdas** that return a scalar declare `-> T`. Otherwise a `LazyType` expression template

@@ -38,7 +38,7 @@ void run(const char* label){
     std::cout << "\n\n========== Using " << "\033[1m" << label << "\033[0m" << " precision ==========\n" <<
     "Total runtime: " << "\033[1m" << runtime << " ms\033[0m\n";
     std::cout << "Final state: " << std::setprecision(10);
-    solver->show_state(std::cout, 10);
+    solver->show_state(std::cout);
     std::cout << "\n";
 }
 

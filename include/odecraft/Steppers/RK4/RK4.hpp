@@ -15,12 +15,12 @@ namespace detail{
 /// the step fills K[1..3] with the other stages, and r with the stage inputs.
 template<typename T, typename SD, typename RhsFn>
 void rk4_step(state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T, SD>& q,
-              std::array<state_t<T, SD>, 5>& K, state_t<T, SD>& r, RhsFn&& rhs);
+              std::array<rhs_t<T, SD>, 5>& K, state_t<T, SD>& r, RhsFn&& rhs);
 
 /// @brief Cubic Hermite interpolation between (t1, y1) and (t2, y2), whose derivatives are f1 and f2.
 template<typename T, typename SD>
 void rk4_interp(state_t<T, SD>& out, const T& t, const T& t1, const T& t2, const state_t<T, SD>& y1, const state_t<T, SD>& y2,
-                const state_t<T, SD>& f1, const state_t<T, SD>& f2);
+                const rhs_t<T, SD>& f1, const rhs_t<T, SD>& f2);
 
 } // namespace ode::detail
 
@@ -34,14 +34,15 @@ class RK4 : public detail::BaseDispatcher<GetDerived<RK4<T, SD, OdeType, SP, Der
 
 public:
     using State = state_t<T, SD>;
-    using RealState = real_state_t<T, SD>;
+    using RhsState = rhs_t<T, SD>;
+    using RealRhs = real_rhs_t<T, SD>;
 
     static constexpr size_t         Nstages = 4;
     static constexpr int            ERR_EST_ORDER = 4;
     static constexpr size_t         INTERP_ORDER = 4;
     static constexpr bool           IS_IMPLICIT = false;
 
-    RK4(OdeType ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    RK4(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
 
     DEFAULT_RULE_OF_FOUR(RK4)
 
@@ -56,15 +57,15 @@ private:
 
     // the stages of the last step: K_[0] the derivative at its start, and K_[Nstages] the
     // derivative at its end, cached by cache_interp_data
-    mutable std::array<State, Nstages+1>        K_;
+    mutable std::array<RhsState, Nstages+1>     K_;
     mutable bool interp_data_is_cached_ = false;
 
     // the stage input of a step
-    worker_t<State>                             r_scratch_;
+    worker_t<State>                             ystage_scratch_;
 
 #ifdef ODECRAFT_RK4_DENSE
     // the stages of an interpolating step
-    worker_t<std::array<State, Nstages+1>>      K_scratch_;
+    worker_t<std::array<RhsState, Nstages+1>>   K_scratch_;
 #endif
 
 };

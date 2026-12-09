@@ -20,10 +20,11 @@ using contracts::VarSD;
 
 namespace detail{
 
+// The euclidean norm of an rhs-state of SD, such as the deviation vector
 template<typename T, typename SD>
-T state_norm(const state_t<T, SD>& src){
+T rhs_norm(const rhs_t<T, SD>& src){
     T norm_sqr{0};
-    SD::for_each([&norm_sqr](const value_t<T, SD>& x){
+    SD::rhs_dtor::for_each([&norm_sqr](const value_t<T, SD>& x){
         norm_sqr += SD::norm_sqr(x);
     }, src);
     return sqrt(norm_sqr);
@@ -31,9 +32,9 @@ T state_norm(const state_t<T, SD>& src){
 
 
 template<typename T, typename SD>
-state_t<T, SD>& normalized(state_t<T, SD>& out, const state_t<T, SD>& src){
-    T norm = state_norm<T, SD>(src);
-    SD::for_each([&norm](value_t<T, SD>& delta_x, const value_t<T, SD>& x){
+rhs_t<T, SD>& normalized(rhs_t<T, SD>& out, const rhs_t<T, SD>& src){
+    T norm = rhs_norm<T, SD>(src);
+    SD::rhs_dtor::for_each([&norm](value_t<T, SD>& delta_x, const value_t<T, SD>& x){
         delta_x = x / norm;
     }, out, src);
     return out;
@@ -52,18 +53,19 @@ template<UtilPolicy UP, typename SD, typename Stepper, typename T, typename OdeT
 pbox::Box<ChaoticSolver<T, SD, UP>> make_variational_solver(Stepper /*stepper*/, OdeType ode, T t0, state_t<T, VarSD<SD>> q0, T period, Args&&... args);
 
 
-// The solver integrates states of VarSD<SD>, the main state and its variation. MainState and
-// MainJacMat are those of the main system alone.
+// The solver integrates states of VarSD<SD>, the main state and its variation. MainState,
+// MainRhsState and MainJacMat are those of the main system alone.
 template<typename T, typename SD, UtilPolicy UP>
 class ChaoticSolver : public std::conditional_t<UP==UtilPolicy::RichVirtual, OdeRichSolver<T, VarSD<SD>>, OdeSolver<T, VarSD<SD>>>{
 
 public:
 
     using MainState = state_t<T, SD>;
+    using MainRhsState = rhs_t<T, SD>;
     using MainJacMat = jacmat_t<T, SD>;
 
     // ACCESSORS
-    virtual void    get_rhs_main(MainState& out, const T& t, const MainState& q) const = 0;
+    virtual void    get_rhs_main(MainRhsState& out, const T& t, const MainState& q) const = 0;
 
     virtual void    get_jac_main(MainJacMat& out, const T& t, const MainState& q) const = 0;
 
@@ -104,31 +106,36 @@ inline constexpr bool MainRhsSupportsDuals = supportsDualRhs<OdeType, Order, T, 
 template<typename T, typename SD>
 using dir_dual_t = xdiff::Dual<value_t<T, SD>, xdiff::StaticState<1>, 1>;
 
+// A state of such duals, q + eps*delta_q, and the rhs-state the main Rhs writes from it
 template<typename T, typename SD>
-using dir_state_t = typename SD::template state_type<dir_dual_t<T, SD>>;
+using dir_state_t = typename SD::state_dtor::template state_type<dir_dual_t<T, SD>>;
+
+template<typename T, typename SD>
+using dir_rhs_t = typename SD::rhs_dtor::template state_type<dir_dual_t<T, SD>>;
 
 // Whether the main Rhs takes states of such duals, as its derivative along delta_q
 template<typename OdeType, typename T, typename SD>
 concept MainRhsSupportsDirDuals =
-    requires(OdeType f, dir_state_t<T, SD>& out, T t, const dir_state_t<T, SD>& q) {
+    requires(OdeType f, dir_rhs_t<T, SD>& out, T t, const dir_state_t<T, SD>& q) {
         { f.Rhs(out, t, q) } -> std::same_as<void>;
     };
 
 // A dual over the main state whose scalars are directional duals along delta_q: the gradient of
 // f_i holds row i of J in its values, and row i of dJ/dq*delta_q in their derivatives
 template<typename T, typename SD>
-using jac_dual_t = xdiff::Dual<dir_dual_t<T, SD>, SD, 1>;
+using jac_dual_t = xdiff::Dual<dir_dual_t<T, SD>, typename SD::state_dtor, 1>;
+
+// What the main Rhs writes when called on the seeds below
+template<typename T, typename SD>
+using jac_rhs_t = typename SD::rhs_dtor::template state_type<jac_dual_t<T, SD>>;
 
 template<typename T, typename SD>
-using jac_state_t = typename SD::template state_type<jac_dual_t<T, SD>>;
-
-template<typename T, typename SD>
-using jac_seed_state_t = xdiff::SeedState<dir_dual_t<T, SD>, SD, 1>;
+using jac_seed_state_t = xdiff::SeedState<dir_dual_t<T, SD>, typename SD::state_dtor, 1>;
 
 // Whether the main Rhs takes states of such duals
 template<typename OdeType, typename T, typename SD>
 concept MainRhsSupportsJacDuals =
-    requires(OdeType f, jac_state_t<T, SD>& out, T t, const jac_seed_state_t<T, SD>& q) {
+    requires(OdeType f, jac_rhs_t<T, SD>& out, T t, const jac_seed_state_t<T, SD>& q) {
         { f.Rhs(out, t, q) } -> std::same_as<void>;
     };
 
@@ -137,19 +144,21 @@ concept MainRhsSupportsJacDuals =
 
 template<typename T, typename SD, typename OdeType>
 struct VariationalOdeSys{
-    static_assert(hasRhsFunc<OdeType, T, state_t<T, SD>>, "The given OdeType does not have a proper Rhs");
+    static_assert(hasRhsFunc<OdeType, T, state_t<T, SD>, rhs_t<T, SD>>, "The given OdeType does not have a proper Rhs");
 public:
     using State = state_t<T, VarSD<SD>>;
-    using RealState = real_state_t<T, VarSD<SD>>;
+    using RhsState = rhs_t<T, VarSD<SD>>;
+    using RealRhs = real_rhs_t<T, VarSD<SD>>;
     using JacMat = jacmat_t<T, VarSD<SD>>;
     using MainState = state_t<T, SD>;
-    using MainRealState = real_state_t<T, SD>;
+    using MainRhsState = rhs_t<T, SD>;
+    using MainRealRhs = real_rhs_t<T, SD>;
     using MainJacMat = jacmat_t<T, SD>;
     // same as in BaseSolver, but we need to redefine it here for the variational system
     static constexpr JacPolicy JP_MAIN = getJacPolicy<T, SD, OdeType>();
 
     /// @throws std::runtime_error if finite differences of the main system may be needed and `atol.main` contains zeros.
-    VariationalOdeSys(OdeType ode, const State& q0, const RealState& atol);
+    VariationalOdeSys(OdeType ode, const State& q0, const RealRhs& atol);
 
     // Readable aliases for the namespace-scope traits above. The constraints below
     // must spell out the detail:: form (see the note there), but the function bodies
@@ -165,7 +174,7 @@ public:
         else if (JP_MAIN == Autodiff) : one main Rhs call with duals that carry the derivative along delta_q
         else : a finite difference along delta_q, 2 more main Rhs calls
     */
-    void    Rhs(State& out, const T& t, const State& q) const;
+    void    Rhs(RhsState& out, const T& t, const State& q) const;
 
     // Providing a Jacobian and not letting the solver use finite differences,
     // only using them here as a final fallback. Both blocks come from 2nd order duals
@@ -194,7 +203,7 @@ private:
     void    jacmat_findiffs(MainJacMat& mat, const T& t, const MainState& q) const;
 
     // J*delta_q into out, by a central difference along delta_q: 2 main Rhs calls
-    void    jvp_findiffs(MainState& out, const T& t, const State& q) const;
+    void    jvp_findiffs(MainRhsState& out, const T& t, const State& q) const;
 
     // Computes the bottom left matrix of the full jacobian matrix,
     // which is d(J)/dq * delta_q, of dims = (N x N)
@@ -202,18 +211,19 @@ private:
     void    delta_J(MainJacMat& mat, const T& t, const State& q) const;
 
     OdeType ode_;
-    MainRealState atol_;
+    MainRealRhs atol_;
     [[no_unique_address]] ::ode::detail::scratch_if<JAC_RHS, MainJacMat> jm_scratch_;  // J, for J*delta_q
-    worker_t<MainState> x_scratch_, y1_scratch_, y2_scratch_;                   // finite differences
-    worker_t<MainState> col_scratch_;                                            // delta_J
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_DIR || AD_JAC_DIR, detail::dir_state_t<T, SD>> dir_in_scratch_;
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_DIR, detail::dir_state_t<T, SD>> dir_out_scratch_;
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC_DIR, detail::jac_state_t<T, SD>> jac_out_scratch_;
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC_DIR, detail::jac_seed_state_t<T, SD>> jac_seed_scratch_;
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_RHS, dual_state_t<T, SD, 1>> dual1_scratch_;
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_RHS, seed_state_t<T, SD, 1>> seed1_scratch_;
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC, dual_state_t<T, SD, 2>> dual2_scratch_;
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC, seed_state_t<T, SD, 2>> seed2_scratch_;
+    worker_t<MainState> y_scratch_;                                              // finite differences: the shifted point,
+    worker_t<MainRhsState> ydot1_scratch_, ydot2_scratch_;                       // and the evaluations around it
+    worker_t<MainRhsState> col_scratch_;                                         // delta_J
+    [[no_unique_address]] ::ode::detail::scratch_if<AD_DIR || AD_JAC_DIR, detail::dir_state_t<T, SD>> y_dir_scratch_;
+    [[no_unique_address]] ::ode::detail::scratch_if<AD_DIR, detail::dir_rhs_t<T, SD>> ydot_dir_scratch_;
+    [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC_DIR, detail::jac_rhs_t<T, SD>> ydot_jac_scratch_;
+    [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC_DIR, detail::jac_seed_state_t<T, SD>> y_jac_seed_scratch_;
+    [[no_unique_address]] ::ode::detail::scratch_if<AD_RHS, dual_rhs_t<T, SD, 1>> ydot_dual1_scratch_;
+    [[no_unique_address]] ::ode::detail::scratch_if<AD_RHS, seed_state_t<T, SD, 1>> y_seed1_scratch_;
+    [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC, dual_rhs_t<T, SD, 2>> ydot_dual2_scratch_;
+    [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC, seed_state_t<T, SD, 2>> y_seed2_scratch_;
 };
 
 
@@ -247,16 +257,17 @@ public:
     // ChaoticSolver<T, SD, UP> for the virtual policies, through the SolverVirtualTypeTraits
     // specializations at the end of this file, and void for the static ones.
     using virtual_base = typename Base::virtual_base;
-    using State = contracts::VarState<state_t<T, SD>>; //same as state_t<T, VarSD<SD>>;
-    using RealState = contracts::VarState<real_state_t<T, SD>>; // //same as real_state_t<T, VarSD<SD>>;
+    using State = state_t<T, VarSD<SD>>; // contracts::VarState<state_t<T, SD>, rhs_t<T, SD>>
+    using RealRhs = real_rhs_t<T, VarSD<SD>>; // contracts::VarState<real_rhs_t<T, SD>, real_rhs_t<T, SD>>
     using JacMat = jacmat_t<T, VarSD<SD>>;
     using MainState = state_t<T, SD>;
+    using MainRhsState = rhs_t<T, SD>;
     using MainJacMat = jacmat_t<T, SD>;
 
     // q0.main is the initial state of the main system, and q0.variation the deviation vector, which is normalized
-    VariationalSolver(OdeType ode, T t0, State q0, T period, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir = 1, EventList<T, State> events={});
+    VariationalSolver(OdeType ode, T t0, State q0, T period, RealRhs rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir = 1, EventList<T, State> events={});
 
-    void    RhsMain(MainState& out, const T& t, const MainState& q) const;
+    void    RhsMain(MainRhsState& out, const T& t, const MainState& q) const;
     void    JacMain(MainJacMat& out, const T& t, const MainState& q) const;
 
     T       elapsed_time() const;
@@ -269,7 +280,7 @@ public:
     bool    SetICs(T t0, State y0, T stepsize, int direction = 0);
 
     // VIRTUAL INTERFACE ALIASES (overrides that forward to the non-virtual accessors)
-    void    get_rhs_main(MainState& out, const T& t, const MainState& q) const;
+    void    get_rhs_main(MainRhsState& out, const T& t, const MainState& q) const;
     void    get_jac_main(MainJacMat& out, const T& t, const MainState& q) const;
     T       get_elapsed_time() const;
     T       get_kick() const;
@@ -291,7 +302,7 @@ private:
     static State normalized_ics(State q0);
 
     State flag_state_; // the state at the last renormalization time, normalized, until ReAdjust applies it
-    worker_t<State> current_scratch_; // the current state, for stretching_number
+    worker_t<State> ycurrent_scratch_; // the current state, for stretching_number
     T period_;
     T t_next_; // the next time at which to renormalize
     T t_last_;
@@ -310,10 +321,10 @@ public:
     using Base = ODE<T, VarSD<SD>>;
 
     using State = state_t<T, VarSD<SD>>;
-    using RealState = real_state_t<T, VarSD<SD>>;
+    using RealRhs = real_rhs_t<T, VarSD<SD>>;
 
-    template<typename Stepper, hasRhsFunc<T, state_t<T, SD>> OdeType>
-    VariationalODE(Stepper /*stepper*/, OdeType ode, T t0, State q0, T period, RealState rtol, RealState atol, T min_step = 0, T max_step = 0, T stepsize = 0, int dir = 1, EventList<T, State> events = {});
+    template<typename Stepper, hasRhsFunc<T, state_t<T, SD>, rhs_t<T, SD>> OdeType>
+    VariationalODE(Stepper /*stepper*/, OdeType ode, T t0, State q0, T period, RealRhs rtol, RealRhs atol, T min_step = 0, T max_step = 0, T stepsize = 0, int dir = 1, EventList<T, State> events = {});
 
     std::unique_ptr<ODE<T, VarSD<SD>>> clone() const override;
 
@@ -349,7 +360,7 @@ pbox::Box<ChaoticSolver<T, SD, UP>> make_variational_solver(Stepper /*stepper*/,
 
 
 template<SolverPolicy SP, typename SD, typename Stepper, typename T, typename OdeType>
-auto getVariationalSolver(Stepper /*stepper*/, OdeType ode, T t0, state_t<T, VarSD<SD>> q0, T period, real_state_t<T, VarSD<SD>> rtol, real_state_t<T, VarSD<SD>> atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, state_t<T, VarSD<SD>>> events = {});
+auto getVariationalSolver(Stepper /*stepper*/, OdeType ode, T t0, state_t<T, VarSD<SD>> q0, T period, real_rhs_t<T, VarSD<SD>> rtol, real_rhs_t<T, VarSD<SD>> atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, state_t<T, VarSD<SD>>> events = {});
 
 } // namespace ode::chaos
 

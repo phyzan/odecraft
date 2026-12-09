@@ -284,9 +284,9 @@ void LocalInterpolator<T, SD>::call(State& out, const T& t) const{
     if (!_interval.contains(t)){
         this->throw_domain_error(t);
     } else if (t == _tmin){
-        copy_state<SD>(out, _q_old);
+        copy_state<typename SD::state_dtor>(out, _q_old);
     } else if (t == _tmax){
-        copy_state<SD>(out, _q);
+        copy_state<typename SD::state_dtor>(out, _q);
     } else {
         this->open_interval_call_impl(out, t);
     }
@@ -569,7 +569,7 @@ void lin_interp(state_t<T, SD>& result, const T& t, const T& t1, const T& t2, co
 }
 
 template<typename T, typename SD>
-void coef_mat_interp(state_t<T, SD>& result, const T& t, const T& t1, const T& t2, const state_t<T, SD>& y1, const state_t<T, SD>& /*y2*/, const state_t<T, SD>* coef_mat, size_t order){
+void coef_mat_interp(state_t<T, SD>& result, const T& t, const T& t1, const T& t2, const state_t<T, SD>& y1, const state_t<T, SD>& /*y2*/, const rhs_t<T, SD>* coef_mat, size_t order){
     
     assert( (t != t1 && t != t2) && "coef_mat_interp must only be called on the open interval");
 

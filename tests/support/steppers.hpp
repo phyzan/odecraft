@@ -20,7 +20,7 @@ template<typename Stepper, typename SD, ode::SolverPolicy SP = ode::SolverPolicy
 auto make_solver(OdeType ode, const T& t0, const state_t<T, SD>& q0, int dir = 1, ode::EventList<T, state_t<T, SD>> events = {}, T max_step = 0){
     const Settings<T> s = settings<Stepper, T>();
     return ode::getSolver<SD, SP>(Stepper{}, std::move(ode), t0, q0,
-        uniform_like<SD, T>(q0, s.rtol), uniform_like<SD, T>(q0, s.atol), T(0), max_step, s.stepsize, dir, std::move(events));
+        uniform_rhs_like<SD, T>(q0, s.rtol), uniform_rhs_like<SD, T>(q0, s.atol), T(0), max_step, s.stepsize, dir, std::move(events));
 }
 
 } // namespace odetest

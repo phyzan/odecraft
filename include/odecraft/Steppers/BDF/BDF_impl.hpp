@@ -43,10 +43,10 @@ void compute_R(BDFMatrix<T>& R, size_t order, const T& factor) {
 }
 
 template<typename T, typename SD>
-void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, const std::array<state_t<T, SD>, BDF_MAX_ORDER+3>& D, size_t order){
+void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, const BDFDifferences<state_t<T, SD>, rhs_t<T, SD>>& D, size_t order){
     using S = value_t<T, SD>;
 
-    // result = D[0] + sum_j D[j+1] * p_j, where p_j = prod_{m <= j} (t - (t2 - h*m)) / (h*(1+m))
+    // result = y + sum_j D[j+1] * p_j, where p_j = prod_{m <= j} (t - (t2 - h*m)) / (h*(1+m))
     SD::for_each([](S& r_i){
         r_i = 0;
     }, result);
@@ -59,27 +59,30 @@ void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, con
         }, result, D[j+1]);
     }
 
-    SD::for_each([](S& r_i, const S& D0_i){
-        r_i = D0_i + r_i;
-    }, result, D[0]);
+    SD::for_each([](S& r_i, const S& y_i){
+        r_i = y_i + r_i;
+    }, result, D.y);
 }
 
 } // namespace ode::detail
 
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-BDF<T, SD, OdeType, SP, Derived>::BDF(OdeType ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events)
+BDF<T, SD, OdeType, SP, Derived>::BDF(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events)
     : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), min_step, max_step, stepsize, dir, std::move(events)),
-      ypred_scratch_(q0), psi_scratch_(q0), d_scratch_(q0), work_scratch_(q0), scale_scratch_(this->rtol()) {
+      ypred_scratch_(q0), psi_scratch_(rhs_like<SD>(q0)), d_scratch_(rhs_like<SD>(q0)), ydot_scratch_(rhs_like<SD>(q0)), scale_scratch_(this->rtol()) {
 
     // the Jacobians take the shape of q0
     SD::JD::resize_like(J_, q0);
     SD::JD::resize_like(A_, q0);
     jac_scratch_ = J_;
 
-    // the differences take the shape of q0, reset_impl_alone gives them their values
+    // the solution and its differences take the shape of q0 and of the rhs at q0, reset_impl_alone
+    // gives them their values
+    const RhsState f0 = rhs_like<SD>(q0);
     for (Differences& D : D_){
-        D.fill(q0);
+        D.y = q0;
+        D.diffs.fill(f0);
     }
 
     const T epsilon = std::numeric_limits<T>::epsilon();
@@ -118,16 +121,16 @@ void BDF<T, SD, OdeType, SP, Derived>::ReAdjust(const State& new_vector) {
     using S = value_t<T, SD>;
     Base::ReAdjust(new_vector);
     for (Differences& D : D_){
-        for (State& D_k : D){
-            SD::for_each([](S& d){
+        for (RhsState& D_k : D.diffs){
+            SD::rhs_dtor::for_each([](S& d){
                 d = 0;
             }, D_k);
         }
     }
-    copy_state<SD>(D_[0][0], new_vector);
+    copy_state<typename SD::state_dtor>(D_[0].y, new_vector);
     this->rhs(D_[0][1], this->t(), new_vector);
     const T h = this->stepsize() * this->direction();
-    SD::for_each([&h](S& f_i){
+    SD::rhs_dtor::for_each([&h](S& f_i){
         f_i *= h;
     }, D_[0][1]);
     this->jac(J_, this->t(), new_vector);
@@ -163,17 +166,17 @@ void BDF<T, SD, OdeType, SP, Derived>::reset_impl_alone(){
     const T& t0 = this->t_ics();
     const T h0 = this->stepsize() * this->direction();
     const State& q0 = this->vector_ics();
-    decltype(auto) f = work_scratch_.get();
+    decltype(auto) f = ydot_scratch_.get();
     this->rhs(f, t0, q0);
 
     for (Differences& D : D_){
-        for (State& D_k : D){
-            SD::for_each([](S& d){
+        for (RhsState& D_k : D.diffs){
+            SD::rhs_dtor::for_each([](S& d){
                 d = 0;
             }, D_k);
         }
-        copy_state<SD>(D[0], q0);
-        SD::for_each([&h0](S& D1_i, const S& f_i){
+        copy_state<typename SD::state_dtor>(D.y, q0);
+        SD::rhs_dtor::for_each([&h0](S& D1_i, const S& f_i){
             D1_i = f_i * h0;
         }, D[1], f);
     }
@@ -197,8 +200,8 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 
     const cache_t<T> h_min = this->min_step();
     const cache_t<T> max_step = this->max_step();
-    const RealState& atol = this->atol();
-    const RealState& rtol = this->rtol();
+    const RealRhs& atol = this->atol();
+    const RealRhs& rtol = this->rtol();
 
     // ----------- Scratch pad ---------------
     auto  scratch    = make_scratch(t_out, habs_out, q_out);
@@ -209,12 +212,12 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
     decltype(auto) y_pred = ypred_scratch_.get();
     decltype(auto) psi    = psi_scratch_.get();
     decltype(auto) d      = d_scratch_.get();
-    decltype(auto) work   = work_scratch_.get();
+    decltype(auto) work   = ydot_scratch_.get();
     decltype(auto) scale  = scale_scratch_.get();
 
     t_new = t;
 
-    copy_state<SD>(y_new, q_in);
+    copy_state<typename SD::state_dtor>(y_new, q_in);
 
     if (stepsize > max_step){
         habs = max_step;
@@ -303,15 +306,19 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 
     Differences& D = D_[idx_D_];
 
-    SD::for_each([](S& D_p2, S& D_p1, const S& d_i){
+    SD::rhs_dtor::for_each([](S& D_p2, S& D_p1, const S& d_i){
         D_p2 = d_i - D_p1;
         D_p1 = d_i;
     }, D[order_+2], D[order_+1], d);
-    for (size_t i = order_ + 1; i -- > 0;) {
-        SD::for_each([](S& D_i, const S& D_i1){
+    for (size_t i = order_; i > 0; --i) {
+        SD::rhs_dtor::for_each([](S& D_i, const S& D_i1){
             D_i += D_i1;
         }, D[i], D[i+1]);
     }
+    // and the solution moves by the first difference
+    SD::for_each([](S& y_i, const S& D1_i){
+        y_i += D1_i;
+    }, D.y, D[1]);
 
     if (n_eq_steps_ < order_ + 1){
         return StepResult::Success;
@@ -363,19 +370,19 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
 auto BDF<T, SD, OdeType, SP, Derived>::local_interp_impl() const{
-    return make_light_functor([](State& out, const T& t, const std::array<state_t<T, SD>, BDF_MAX_ORDER + 3>& D, const T& t2, const T& habs, int d, size_t order){
+    return make_light_functor([](State& out, const T& t, const Differences& D, const T& t2, const T& habs, int d, size_t order){
         return detail::bdf_interp<T, SD>(out, t, t2, habs*d, D, order);
     },
     D_[idx_D_], this->t_new(), this->stepsize(), this->direction(), this->order_);
 }
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-detail::NewtConv BDF<T, SD, OdeType, SP, Derived>::solve_bdf_system(State& y, const State& y_pred, State& d, State& work, const T& t_new, const T& c, const State& psi, const RealState& scale){
+detail::NewtConv BDF<T, SD, OdeType, SP, Derived>::solve_bdf_system(State& y, const State& y_pred, RhsState& d, RhsState& work, const T& t_new, const T& c, const RhsState& psi, const RealRhs& scale){
     using S = value_t<T, SD>;
-    SD::for_each([](S& d_i){
+    SD::rhs_dtor::for_each([](S& d_i){
         d_i = 0;
     }, d);
-    copy_state<SD>(y, y_pred);
+    copy_state<typename SD::state_dtor>(y, y_pred);
     T dy_norm = 0;
     T dy_norm_old = 0;
     T rate = 0;
@@ -437,15 +444,18 @@ void BDF<T, SD, OdeType, SP, Derived>::change_D(const T& factor){
     Differences& D_new = D_[1-idx_D_];
     const Differences& D = D_[idx_D_];
 
-    // D_new[i] = sum_k RU(k, i) * D[k]
-    for (size_t i = 0; i < n; i++) {
-        SD::for_each([](S& out_j){
+    // D_new[i] = sum_k RU(k, i) * D[k], with D[0] = y. For k >= 1, RU(k, 0) = RU(0, k) = 0, and
+    // RU(0, 0) = 1, exactly: R(k, 0) = U(k, 0) = 0, and the columns of U, signed binomial
+    // coefficients, sum to 0. So the solution stays, and the differences mix among themselves.
+    copy_state<typename SD::state_dtor>(D_new.y, D.y);
+    for (size_t i = 1; i < n; i++) {
+        SD::rhs_dtor::for_each([](S& out_j){
             out_j = 0;
         }, D_new[i]);
 
-        for (size_t k = 0; k < n; k++) {
+        for (size_t k = 1; k < n; k++) {
             const cache_t<T> r = RU_(k, i);
-            SD::for_each([&r](S& out_j, const S& D_kj){
+            SD::rhs_dtor::for_each([&r](S& out_j, const S& D_kj){
                 out_j += r * D_kj;
             }, D_new[i], D[k]);
         }
@@ -460,11 +470,14 @@ void BDF<T, SD, OdeType, SP, Derived>::set_prediction(State& y) const{
     using S = value_t<T, SD>;
     const Differences& D = D_[idx_D_];
 
-    SD::for_each([](S& y_i){
+    SD::state_dtor::for_each([](S& y_i){
         y_i = 0;
     }, y);
 
-    for (size_t i=0; i < order_+1; i++){
+    SD::state_dtor::for_each([](S& y_i, const S& D0_i){
+        y_i += D0_i;
+    }, y, D.y);
+    for (size_t i=1; i < order_+1; i++){
         SD::for_each([](S& y_i, const S& D_i){
             y_i += D_i;
         }, y, D[i]);
@@ -472,17 +485,17 @@ void BDF<T, SD, OdeType, SP, Derived>::set_prediction(State& y) const{
 }
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeType, SP, Derived>::set_psi(State& psi) const{
+void BDF<T, SD, OdeType, SP, Derived>::set_psi(RhsState& psi) const{
     using S = value_t<T, SD>;
     const Differences& D = D_[idx_D_];
     const cache_t<T> a = coefs_.ALPHA[order_];
 
-    SD::for_each([](S& psi_i){
+    SD::rhs_dtor::for_each([](S& psi_i){
         psi_i = 0;
     }, psi);
     for (size_t i=1; i<order_+1; i++){
         const cache_t<T> g = coefs_.GAMMA[i];
-        SD::for_each([&g, &a](S& psi_i, const S& D_i){
+        SD::rhs_dtor::for_each([&g, &a](S& psi_i, const S& D_i){
             psi_i += D_i * g / a;
         }, psi, D[i]);
     }

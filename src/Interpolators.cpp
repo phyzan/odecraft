@@ -10,7 +10,8 @@ namespace ode::interp::uni{
     template void lin_interp<T, D>(S&, const T&, const T&, const T&,                \
                                    const S&, const S&);                             \
     template void coef_mat_interp<T, D>(S&, const T&, const T&, const T&,           \
-                                        const S&, const S&, const S*, size_t);
+                                        const S&, const S&,                         \
+                                        const ::ode::rhs_t<T, D>*, size_t);
 
 #define ODECRAFT_INSTANTIATE_INTERPOLATORS(T)                                                   \
     template class Interval<T>;                                                                 \

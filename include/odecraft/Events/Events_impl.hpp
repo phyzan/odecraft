@@ -20,7 +20,7 @@ EventBase<Derived, EP, T, State, MaskFunc>::EventBase(std::string name, MaskFunc
     mask_(std::move(mask)),
     delay_mask_(delay_mask) {
 
-    static_assert(isRhsFunc<MaskFunc, T, State>, "MaskFunc must be a valid right-hand side function for this constructor");
+    static_assert(isMaskFunc<MaskFunc, T, State>, "MaskFunc must be callable as mask(State& out, T t, const State& q)");
 
     if (name_.empty()){
         throw std::runtime_error("Please provide a non-empty name when instanciating an Event class");
@@ -96,7 +96,7 @@ void EventBase<Derived, EP, T, State, MaskFunc>::setup(T t_start, const State& s
     if (abs(direction) != 1){
         throw std::domain_error("Event direction must be 1 or -1");
     }
-    worker_ = state;
+    y_scratch_ = state;
     direction_ = direction;
     is_setup_ = true;
     start_ = t_start;
@@ -265,7 +265,7 @@ size_t EventCollection<T, State>::detection_size() const{
 
 template<typename T, typename State>
 void EventCollection<T, State>::setup(T t_start, const State& state, int direction){
-    worker_ = state;
+    y_scratch_ = state;
     masked_data.masked_vector = state;
     for (size_t i=0; i<this->size(); i++){
         events[i]->setup(t_start, state, direction);

@@ -9,8 +9,8 @@ namespace detail{
 
 template<typename T, typename SD, typename Atab, typename Btab, typename Ctab, typename Etab, typename RhsFn>
 XDIFF_FORCEINLINE T rk45_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T, SD>& q,
-                 std::array<state_t<T, SD>, 7>& K, state_t<T, SD>& r, real_state_t<T, SD>& worker,
-                 const real_state_t<T, SD>& rtol, const real_state_t<T, SD>& atol,
+                 std::array<rhs_t<T, SD>, 7>& K, state_t<T, SD>& r, real_rhs_t<T, SD>& scaled_err,
+                 const real_rhs_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol,
                  const Atab& A, const Btab& B, const Ctab& C, const Etab& E, RhsFn&& rhs){
     using S = value_t<T, SD>;
 
@@ -29,13 +29,13 @@ XDIFF_FORCEINLINE T rk45_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t
     t_new = t + h;
 
     // Error norm calculation
-    SD::for_each([&](const S& q_i, const S& k0_i, const S& k2_i, const S& k3_i, const S& k4_i, const S& k5_i, const S& k6_i, const T& rtol_i, const T& atol_i, T& w){
+    SD::for_each([&](const S& q_i, const S& k0_i, const S& k2_i, const S& k3_i, const S& k4_i, const S& k5_i, const S& k6_i, const T& rtol_i, const T& atol_i, T& scaled_err_i){
         const auto err   = h * (E[0]*k0_i + E[2]*k2_i + E[3]*k3_i + E[4]*k4_i + E[5]*k5_i + E[6]*k6_i);
         const auto scale = atol_i + rtol_i * (abs(q_i) + abs(k0_i * h));
-        w = abs(err) / scale;
-    }, q, K[0], K[2], K[3], K[4], K[5], K[6], rtol, atol, worker);
+        scaled_err_i = abs(err) / scale;
+    }, q, K[0], K[2], K[3], K[4], K[5], K[6], rtol, atol, scaled_err);
 
-    return max_elem<T, SD>(worker);
+    return max_elem<T, SD>(scaled_err);
 }
 
 
@@ -43,12 +43,12 @@ XDIFF_FORCEINLINE T rk45_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t
 
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-RK45<T, SD, OdeType, SP, Derived>::RK45(OdeType ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
+RK45<T, SD, OdeType, SP, Derived>::RK45(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
     : Base(std::move(ode), t0, q0, rtol, std::move(atol), min_step, max_step, stepsize, direction, std::move(events)),
-      r_scratch_(q0), real_scratch(std::move(rtol)) {
-    // the arrays of states take the shape of q0 too
-    K_.fill(q0);
-    coef_mat.fill(q0);
+      ystage_scratch_(q0), err_scratch_(std::move(rtol)) {
+    // the stages and the dense-output coefficients take the shape of the rhs at q0
+    K_.fill(rhs_like<SD>(q0));
+    coef_mat.fill(K_[0]);
     this->rhs(K_[Nstages], t0, q0);
 }
 
@@ -77,8 +77,8 @@ void RK45<T, SD, OdeType, SP, Derived>::cache_coef_matrix() const{
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
 T RK45<T, SD, OdeType, SP, Derived>::step_impl(T& t_new, State& q_new, const T& t, const T& h, const State& q){
-    decltype(auto) rhs_scratch = r_scratch_.get();
-    decltype(auto) real_buf = real_scratch.get();
+    decltype(auto) r = ystage_scratch_.get(); // the stage input, a state
+    decltype(auto) scaled_err = err_scratch_.get();
     return detail::rk45_step_impl<T, SD>(
         t_new,
         q_new,
@@ -86,12 +86,12 @@ T RK45<T, SD, OdeType, SP, Derived>::step_impl(T& t_new, State& q_new, const T& 
         h,
         q,
         K_,
-        rhs_scratch,
-        real_buf,
+        r,
+        scaled_err,
         this->rtol(),
         this->atol(),
         A, B, C, E,
-        [this](State& out, const T& time, const State& y){
+        [this](RhsState& out, const T& time, const State& y){
             this->rhs(out, time, y);
         }
     );
@@ -101,7 +101,7 @@ template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename De
 StepResult RK45<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_new, T& habs_new, State& q_new, const T& t, const T& habs, const State& q){
     coef_mat_is_cached_ = false; // K_ is about to change
     // FSAL: the previous step's last stage becomes this step's first
-    copy_state<SD>(K_[0], K_[Nstages]);
+    copy_state<typename SD::rhs_dtor>(K_[0], K_[Nstages]);
     return detail::rk_adapt_step<T, SD>(
         t_new, habs_new, q_new, t, habs, q,
         this->min_step(),

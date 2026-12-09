@@ -73,7 +73,7 @@ private:
     std::array<T, NOBJ> values = {};
     std::array<int, NOBJ> cached_sign = {};
     std::array<bool, NOBJ> detected = {};
-    worker_t<State> worker;
+    worker_t<State> yevent_scratch;
     std::tuple<ObjFunData<T, ObjFun>...> obj;
     int current_idx = -1;
 };

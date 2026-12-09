@@ -109,7 +109,7 @@ using ScatteredVectorField = ::ode::interp::sci::ScatteredVectorField<0, true>;
     SPEC void ode::interp::uni::coef_mat_interp<double, ode::crafted::FieldSD>(                     \
         ode::crafted::FieldState&, const double&, const double&, const double&,                     \
         const ode::crafted::FieldState&, const ode::crafted::FieldState&,                           \
-        const ode::crafted::FieldState*, size_t);                                                   \
+        const ode::rhs_t<double, ode::crafted::FieldSD>*, size_t);                                  \
     SPEC class ode::EventCollection<double, ode::crafted::FieldState>;                              \
     SPEC struct ode::OrbitData<double, ode::crafted::FieldSD>;                                      \
     SPEC class ode::EventData<double, ode::crafted::FieldSD>;                                       \

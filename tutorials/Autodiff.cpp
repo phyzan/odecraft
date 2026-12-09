@@ -6,12 +6,13 @@ using namespace ode;
 
 using SD = contracts::VectorDescriptor<3>;
 using State = std::array<double, 3>;
+using RhsState = rhs_t<double, SD>; // the type of dy/dt, here the same as State
 using JacMat = jacmat_t<double, SD>;
 
 struct LorenzSimple{
 
     // Simple Rhs, using the plainest signature available for the solvers
-    static void Rhs(State& dy_dt, double /*t*/, const State& q) {
+    static void Rhs(RhsState& dy_dt, double /*t*/, const State& q) {
         //3D lorenz system, args = {sigma, rho, beta}
         const double sigma = 10.0;
         const double rho = 28.0;

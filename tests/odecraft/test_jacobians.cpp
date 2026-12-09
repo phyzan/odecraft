@@ -27,7 +27,7 @@ template<typename SD, typename T, typename OdeType>
 auto solver_of(OdeType ode, double atol = 1e-8){
     const auto q = sample_point<SD, T>();
     return ode::getSolver<SD, SolverPolicy::Static>(tags::RK45{}, std::move(ode), sample_time<T>(), q,
-        uniform_like<SD, T>(q, T(1e-8)), uniform_like<SD, T>(q, T(atol)));
+        uniform_rhs_like<SD, T>(q, T(1e-8)), uniform_rhs_like<SD, T>(q, T(atol)));
 }
 
 template<typename SD, typename T>
@@ -46,7 +46,7 @@ double difference_accuracy(){
 
 TEMPLATE_TEST_CASE("An autodiff Jacobian is exact to rounding", "[jacobian][autodiff]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
-    for_each_type<StateKinds<2>>([]<typename SD>(){
+    for_each_type<AllKinds<2>>([]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
             const auto solver = solver_of<SD, T>(Nonlinear{});
             STATIC_REQUIRE(decltype(solver)::JP == JacPolicy::Autodiff);
@@ -60,7 +60,7 @@ TEMPLATE_TEST_CASE("An autodiff Jacobian is exact to rounding", "[jacobian][auto
 
 TEMPLATE_TEST_CASE("An explicit Jacobian is the one the system provides", "[jacobian]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
-    for_each_type<StateKinds<2>>([]<typename SD>(){
+    for_each_type<AllKinds<2>>([]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
             const auto solver = solver_of<SD, T>(NonlinearWithJac<T, SD>{});
             STATIC_REQUIRE(decltype(solver)::JP == JacPolicy::Exact);
@@ -74,7 +74,7 @@ TEMPLATE_TEST_CASE("An explicit Jacobian is the one the system provides", "[jaco
 
 TEMPLATE_TEST_CASE("A nullable Jacobian is used when it is set", "[jacobian][nullable]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
-    for_each_type<StateKinds<2>>([]<typename SD>(){
+    for_each_type<AllKinds<2>>([]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
             const auto solver = solver_of<SD, T>(nullable_nonlinear<T, SD>(true));
             STATIC_REQUIRE(decltype(solver)::JP == JacPolicy::Nullable);
@@ -93,17 +93,17 @@ TEMPLATE_TEST_CASE("An explicit step gives central differences of second order i
     const double dq = single ? 0.2 : 1e-2;
     const double shrink = single ? 2 : 10;
 
-    for_each_type<StateKinds<2>>([&]<typename SD>(){
+    for_each_type<AllKinds<2>>([&]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
             // The explicit step always means differences, even for a system autodiff would apply to
             const auto solver = solver_of<SD, T>(Nonlinear{});
             const auto q = sample_point<SD, T>();
             const auto error_at = [&](double step){
                 auto J = make_jacmat<SD, T>(q);
-                solver.jac(J, sample_time<T>(), q, uniform_like<SD, T>(q, T(step)));
+                solver.jac(J, sample_time<T>(), q, uniform_rhs_like<SD, T>(q, T(step)));
 
                 auto J_approx = J;
-                solver.jac_approx(J_approx, sample_time<T>(), q, uniform_like<SD, T>(q, T(step)));
+                solver.jac_approx(J_approx, sample_time<T>(), q, uniform_rhs_like<SD, T>(q, T(step)));
                 CHECK(max_matrix_error(J, J_approx, 2).value == 0);
                 return max_matrix_error(J, exact_jacobian<SD, T>(), 2).value;
             };
@@ -121,7 +121,7 @@ TEMPLATE_TEST_CASE("The virtual interface computes the same Jacobians", "[jacobi
     using T = TestType;
     using SD = StaticSize<2>;
     const auto q = sample_point<SD, T>();
-    const auto tol = uniform_like<SD, T>(q, T(1e-8));
+    const auto tol = uniform_rhs_like<SD, T>(q, T(1e-8));
     ode::BoxedSolver<T, SD, ode::UtilPolicy::Virtual> solver = ode::make_vsolver<SD>(tags::RK45{}, Nonlinear{}, sample_time<T>(), q, tol, tol);
 
     auto J = make_jacmat<SD, T>(q);
@@ -129,7 +129,7 @@ TEMPLATE_TEST_CASE("The virtual interface computes the same Jacobians", "[jacobi
     CHECK_THAT(max_matrix_error(J, exact_jacobian<SD, T>(), 2), IsAtMost(20 * epsilon<T>()));
 
     auto J_explicit = J, J_reference = J;
-    const auto dq = uniform_like<SD, T>(q, T(1e-2));
+    const auto dq = uniform_rhs_like<SD, T>(q, T(1e-2));
     solver->get_jac(J_explicit, sample_time<T>(), q, dq);
     solver_of<SD, T>(Nonlinear{}).jac(J_reference, sample_time<T>(), q, dq);
     CHECK(max_matrix_error(J_explicit, J_reference, 2).value == 0);
@@ -137,15 +137,19 @@ TEMPLATE_TEST_CASE("The virtual interface computes the same Jacobians", "[jacobi
 
 TEMPLATE_TEST_CASE("The free finite-difference functions difference any function", "[jacobian][findiff]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
-    using SD = StaticSize<2>;
-    const auto q = sample_point<SD, T>();
-    const auto f = [](state_t<T, SD>& out, const T& t, const state_t<T, SD>& x){ Nonlinear::Rhs(out, t, x); };
-    auto x = q, y1 = q, y2 = q;
-    auto J = make_jacmat<SD, T>(q);
+    for_each_type<AllKinds<2>>([]<typename SD>(){
+        DYNAMIC_SECTION(kind_name<SD>){
+            const auto q = sample_point<SD, T>();
+            const auto f = [](rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& x){ Nonlinear::Rhs(out, t, x); };
+            auto y = q;
+            auto ydot1 = ode::rhs_like<SD>(q), ydot2 = ydot1;
+            auto J = make_jacmat<SD, T>(q);
 
-    ode::jac_approx_explicit<T, SD>(f, J, x, y1, y2, sample_time<T>(), q, uniform_like<SD, T>(q, T(1e-3)));
-    CHECK_THAT(max_matrix_error(J, exact_jacobian<SD, T>(), 2), IsAtMost(std::is_same_v<T, float> ? 1e-2 : 1e-6));
-    CHECK(same_state<SD>(x, q));   // the point it differences around is restored
+            ode::jac_approx_explicit<T, SD>(f, J, y, ydot1, ydot2, sample_time<T>(), q, uniform_rhs_like<SD, T>(q, T(1e-3)));
+            CHECK_THAT(max_matrix_error(J, exact_jacobian<SD, T>(), 2), IsAtMost(std::is_same_v<T, float> ? 1e-2 : 1e-6));
+            CHECK(same_state<SD>(y, q));   // the point it differences around is restored
+        }
+    });
 }
 
 
@@ -153,7 +157,7 @@ TEMPLATE_TEST_CASE("The free finite-difference functions difference any function
 
 TEMPLATE_TEST_CASE("A null nullable Jacobian falls back to differences", "[jacobian][nullable][findiff]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
-    for_each_type<StateKinds<2>>([]<typename SD>(){
+    for_each_type<AllKinds<2>>([]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
             const auto solver = solver_of<SD, T>(nullable_nonlinear<T, SD>(false));
             auto J = make_jacmat<SD, T>(sample_point<SD, T>());
@@ -169,7 +173,7 @@ TEMPLATE_TEST_CASE("A null nullable Jacobian falls back to differences", "[jacob
 
 TEMPLATE_TEST_CASE("Without a Jacobian or autodiff the system is differenced with steps that follow atol", "[jacobian][findiff]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
-    for_each_type<StateKinds<2>>([]<typename SD>(){
+    for_each_type<AllKinds<2>>([]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
             const auto q = sample_point<SD, T>();
             const auto jacobian_with_atol = [&](double atol){
@@ -198,15 +202,19 @@ TEMPLATE_TEST_CASE("Without a Jacobian or autodiff the system is differenced wit
 
 TEMPLATE_TEST_CASE("The free autostep difference function follows the tolerances it is given", "[jacobian][findiff]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
-    using SD = StaticSize<2>;
-    const auto q = sample_point<SD, T>();
-    const auto f = [](state_t<T, SD>& out, const T& t, const state_t<T, SD>& x){ Nonlinear::Rhs(out, t, x); };
-    auto x = q, y1 = q, y2 = q;
-    auto J = make_jacmat<SD, T>(q);
+    for_each_type<AllKinds<2>>([]<typename SD>(){
+        DYNAMIC_SECTION(kind_name<SD>){
+            const auto q = sample_point<SD, T>();
+            const auto f = [](rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& x){ Nonlinear::Rhs(out, t, x); };
+            auto y = q;
+            auto ydot1 = ode::rhs_like<SD>(q), ydot2 = ydot1;
+            auto J = make_jacmat<SD, T>(q);
 
-    ode::jac_approx_autostep<T, SD>(f, J, x, y1, y2, sample_time<T>(), q, uniform_like<SD, T>(q, T(1e-8)));
-    CHECK_THAT(max_matrix_error(J, exact_jacobian<SD, T>(), 2), IsAtMost(difference_accuracy<T>()));
-    CHECK(same_state<SD>(x, q));
+            ode::jac_approx_autostep<T, SD>(f, J, y, ydot1, ydot2, sample_time<T>(), q, uniform_rhs_like<SD, T>(q, T(1e-8)));
+            CHECK_THAT(max_matrix_error(J, exact_jacobian<SD, T>(), 2), IsAtMost(difference_accuracy<T>()));
+            CHECK(same_state<SD>(y, q));
+        }
+    });
 }
 
 } // namespace

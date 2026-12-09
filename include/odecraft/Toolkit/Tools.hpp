@@ -39,26 +39,36 @@ using cache_t = std::conditional_t<
     const F,
     const F&>;
 
+// SD is a System Descriptor throughout, ST and RD the State Descriptors of its states and its rhs.
+
 template<typename T, typename SD>
 using value_t = typename SD::template value_type<T>;
 
+// A Dual differentiates with respect to the elements of the state, so its gradient is a state
 template<typename T, typename SD, int Order>
-using dual_t = xdiff::Dual<value_t<T, SD>, SD, Order>;
+using dual_t = xdiff::Dual<value_t<T, SD>, typename SD::state_dtor, Order>;
 
 template<typename T, typename SD, int Order>
-using seed_t = xdiff::Seed<value_t<T, SD>, SD, Order>;
+using seed_t = xdiff::Seed<value_t<T, SD>, typename SD::state_dtor, Order>;
 
+// The seeds of a state, what the Rhs is called on for autodiff
 template<typename T, typename SD, int Order>
-using seed_state_t = xdiff::SeedState<value_t<T, SD>, SD, Order>;
+using seed_state_t = xdiff::SeedState<value_t<T, SD>, typename SD::state_dtor, Order>;
 
+// What the Rhs writes, called on seeds
 template<typename T, typename SD, int Order>
-using dual_state_t = xdiff::dual_state_t<value_t<T, SD>, SD, Order>;
+using dual_rhs_t = typename SD::rhs_dtor::template state_type<dual_t<T, SD, Order>>;
 
 template<typename T, typename SD>
-using real_state_t = typename SD::template state_type<T>;
+using state_t = typename SD::state_dtor::template state_type<value_t<T, SD>>;
 
 template<typename T, typename SD>
-using state_t = typename SD::template state_type<value_t<T, SD>>;
+using rhs_t = typename SD::rhs_dtor::template state_type<value_t<T, SD>>;
+
+// The shape of an rhs-state, with real elements. The tolerances have it, since they bound the
+// errors of a step, which are displacements, and so do the scales and scaled errors made from them
+template<typename T, typename SD>
+using real_rhs_t = SD::rhs_dtor::template state_type<T>;
 
 template<typename T, typename SD>
 using jacmat_t = typename SD::JD::template jacobian_matrix<value_t<T, SD>>;
@@ -80,15 +90,15 @@ inline constexpr bool rhs_may_throw = false;
 #endif
 
 
-template<typename F, typename T, typename State>
+template<typename F, typename T, typename State, typename RhsState>
 concept supportsRhs =
-    requires(F f, State& out, T t, const State& q) {
+    requires(F f, RhsState& out, T t, const State& q) {
         { f.Rhs(out, t, q) } -> std::same_as<void>;
     };
 
 template<typename F, int Order, typename T, typename SD>
 concept supportsDualRhsAt =
-    requires(F f, dual_state_t<T, SD, Order>& out, T t, const seed_state_t<T, SD, Order>& q) {
+    requires(F f, dual_rhs_t<T, SD, Order>& out, T t, const seed_state_t<T, SD, Order>& q) {
         { f.Rhs(out, t, q) } -> std::same_as<void>;
     };
 
@@ -114,16 +124,24 @@ inline constexpr bool supportsDualJacAll<F, T, SD, std::integer_sequence<int, Is
 } // namespace ode::detail
 
 
-template<typename F, typename T, typename State>
+// f(out, t, q): the rhs `out` at the state q
+template<typename F, typename T, typename State, typename RhsState>
 concept isRhsFunc = 
+requires(F f, RhsState& out, T t, const State& q){
+    { f(out, t, q) } -> std::same_as<void>;
+};
+
+// f(out, t, q): the state `out` that an event's mask turns the state q into
+template<typename F, typename T, typename State>
+concept isMaskFunc =
 requires(F f, State& out, T t, const State& q){
     { f(out, t, q) } -> std::same_as<void>;
 };
 
 // Check if F has a callable Rhs (static or non-static, non-template)
-template<typename F, typename T, typename State>
+template<typename F, typename T, typename State, typename RhsState>
 concept hasRhsFunc =
-    requires(F f, State& out, T t, const State& q) {
+    requires(F f, RhsState& out, T t, const State& q) {
         { f.Rhs(out, t, q) } -> std::same_as<void>;
     };
 
@@ -191,9 +209,13 @@ concept isStateInterp = requires(F f, State& out, T t){
 template<typename T, typename State>
 using objfun_t = std::function<T(const T&, const State&)>;
 
-// f(State& out, const T& t, const State& q) -> void
+// f(RhsState& out, const T& t, const State& q) -> void
+template<typename T, typename State, typename RhsState>
+using rhsfunc_t = std::function<void(RhsState& out, T t, const State& q)>;
+
+// f(State& out, const T& t, const State& q) -> void: an event's mask, from a state to a state
 template<typename T, typename State>
-using rhs_t = std::function<void(State& out, T t, const State& q)>;
+using maskfunc_t = std::function<void(State& out, T t, const State& q)>;
 
 // f(State& out, const T& t)
 template<typename T, typename State>
@@ -260,7 +282,7 @@ enum class JacPolicy : std::uint8_t{
 
 template<typename T, typename SD, typename F>
 constexpr JacPolicy getJacPolicy(){
-    static_assert(hasRhsFunc<F, T, state_t<T, SD>>, "F::Rhs has invalid signature");
+    static_assert(hasRhsFunc<F, T, state_t<T, SD>, rhs_t<T, SD>>, "F::Rhs has invalid signature");
     using JM = jacmat_t<T, SD>;
     if constexpr (hasJacFunc<F, T, state_t<T, SD>, JM>){
         // An explicitly provided Jacobian should
@@ -390,9 +412,20 @@ inline bool isFastFinite(const T& value) {
 template<typename T, typename SD>
 bool all_are_finite(const state_t<T, SD>& state){
 #ifndef ODECRAFT_NO_NAN_CHECK
-    return SD::all_true([](const value_t<T, SD>& x){
+    return SD::state_dtor::all_true([](const value_t<T, SD>& x){
         return isFastFinite(x);
     }, state);
+#else
+    return true;
+#endif
+}
+
+template<typename T, typename SD>
+bool rhs_all_are_finite(const rhs_t<T, SD>& rhs){
+#ifndef ODECRAFT_NO_NAN_CHECK
+    return SD::rhs_dtor::all_true([](const value_t<T, SD>& x){
+        return isFastFinite(x);
+    }, rhs);
 #else
     return true;
 #endif
@@ -410,9 +443,9 @@ bool jac_all_are_finite(const jacmat_t<T, SD>& J){
 }
 
 template<typename T, typename SD>
-T max_elem(const real_state_t<T, SD>& err){
+T max_elem(const real_rhs_t<T, SD>& err){
     T res{0};
-    SD::for_each([&res](const T& xi){
+    SD::rhs_dtor::for_each([&res](const T& xi){
         if (xi > res){
             res = xi;
         }
@@ -429,11 +462,21 @@ std::string GetStr(Args&&... args) {
 }
 
 
-template<typename SD, typename U>
-void copy_state(typename SD::template state_type<U>& dst, const typename SD::template state_type<U>& src){
-    SD::for_each([](U& xi, const U& si){
+// dst = src, element by element, for two states of the State Descriptor ST of the same shape
+template<typename ST, typename U>
+void copy_state(typename ST::template state_type<U>& dst, const typename ST::template state_type<U>& src){
+    ST::for_each([](U& xi, const U& si){
         xi = si;
     }, dst, src);
+}
+
+// An rhs-state of the system SD with the shape of the rhs at the state q, e.g. for the solvers'
+// buffers of rhs-states. Only its shape is set: its elements are what SD::resize_like leaves.
+template<typename SD, typename U>
+typename SD::template rhs_type<U> rhs_like(const typename SD::template state_type<U>& q){
+    typename SD::template rhs_type<U> out{};
+    SD::resize_like(out, q);
+    return out;
 }
 
 template<typename F>

@@ -141,10 +141,12 @@ struct MyOdeSystem{
 
 int main(){
 
-    using SD = ode::contracts::VectorDescriptor<3>;// Simplest (S)tate (D)escriptor for 3D systems
-    using State = std::array<T, 3>; // This SD's state type
+    using SD = ode::contracts::VectorDescriptor<3>;// Simplest (S)ystem (D)escriptor for 3D systems
+    using State = std::array<T, 3>; // This SD's state type, which is also the type of its rhs
 
     State y0 = {1.0, 1.0, 1.0};
+    // The tolerances bound the errors, displacements, so they have the rhs's shape
+    // (ode::real_rhs_t<T, SD>): here that is State too
     State rtol = {1e-9, 1e-9, 1e-9};
     State atol = {1e-12, 1e-12, 1e-12};
 

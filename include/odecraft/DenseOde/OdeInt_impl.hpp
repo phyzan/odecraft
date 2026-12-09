@@ -55,7 +55,7 @@ size_t EventCounter<T, SD>::total()const{
 }
 
 template<typename T, typename SD>
-void ODE<T, SD>::Rhs(State& out, const T& t, const State& q) const{
+void ODE<T, SD>::Rhs(RhsState& out, const T& t, const State& q) const{
     solver_->get_rhs(out, t, q);
 }
 
@@ -65,7 +65,7 @@ void ODE<T, SD>::Jac(JacMat& out, const T& t, const State& q) const{
 }
 
 template<typename T, typename SD>
-void ODE<T, SD>::Jac(JacMat& out, const T& t, const State& q, const State& dq) const{
+void ODE<T, SD>::Jac(JacMat& out, const T& t, const State& q, const RhsState& dq) const{
     solver_->get_jac(out, t, q, dq);
 }
 
@@ -406,8 +406,8 @@ bool ODE<T, SD>::priv_integrate_until(OdeResult<T, SD>* out, const T& t_max, Arr
 }
 
 template<typename T, typename SD>
-template<typename Stepper, hasRhsFunc<T, state_t<T, SD>> OdeType>
-void ODE<T, SD>::init(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events){
+template<typename Stepper, hasRhsFunc<T, state_t<T, SD>, rhs_t<T, SD>> OdeType>
+void ODE<T, SD>::init(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events){
     solver_ = make_solver<UtilPolicy::RichVirtual, SD>(Stepper{}, std::move(ode), std::move(t0), std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir, std::move(events));
     const EventCollection<T, State>& event_coll = this->solver_->get_event_col();
     cached_idx_.resize(event_coll.size(), 0);

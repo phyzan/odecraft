@@ -157,9 +157,9 @@ BoxedInterp<T, SD> BaseSolver<Derived, T, SD, OdeType, SP>::generic_interpolate_
     // leaving the chain permanently past its own end.
     pbox::Box<LinkedInterpolator<T, SD>> interp;
     {
-        decltype(auto) worker = scratch_0.get();
-        THIS->FillCurrentState(worker);
-        interp = pbox::make_box<LinkedInterpolator<T, SD>>(this->t(), worker);
+        decltype(auto) y = y_scratch.get();
+        THIS->FillCurrentState(y);
+        interp = pbox::make_box<LinkedInterpolator<T, SD>>(this->t(), y);
     }
 
     const T t_start = this->t();

@@ -44,7 +44,7 @@ TEMPLATE_TEST_CASE("A new solver reports its initial conditions and settings", "
         const Settings<T> s = settings<Stepper, T>();
         const T t0 = T(0.5);
         const auto q0 = Oscillator::at<SD>(t0);
-        const auto tol = uniform_like<SD, T>(q0, T(1e-6));
+        const auto tol = uniform_rhs_like<SD, T>(q0, T(1e-6));
         const T min_step = 0;
         const T max_step = T(0.25);
         // Fixed-step steppers ignore the tolerances and step limits, and need a step
@@ -94,7 +94,7 @@ TEMPLATE_TEST_CASE("Invalid settings are rejected at construction", "[lifecycle]
     using T = TestType;
     for_each_stepper_and_kind([]<typename Stepper, typename SD>(){
         const auto q0 = Oscillator::at<SD>(T(0));
-        const auto tol = uniform_like<SD, T>(q0, T(1e-6));
+        const auto tol = uniform_rhs_like<SD, T>(q0, T(1e-6));
         const auto build = [&](T min_step, T max_step, T stepsize, int dir){
             return ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), q0, tol, tol, min_step, max_step, stepsize, dir);
         };
@@ -408,9 +408,9 @@ TEMPLATE_TEST_CASE("A solver evaluates its system and prints its state", "[lifec
     auto solver = oscillator_solver<tags::RK45, SD>(T(0));
     REQUIRE(solver.advance_until(T(0.5)));
 
-    auto out = solver.vector_new();
+    auto out = ode::rhs_like<SD>(solver.vector_new());
     solver.rhs(out, T(0), make_state<SD, T>({2, 3}));
-    CHECK(same_state<SD>(out, make_state<SD, T>({3, -2})));
+    CHECK(same_state<SD>(out, make_rhs<SD, T>({3, -2})));
 
     std::ostringstream text;
     text << std::setprecision(6);

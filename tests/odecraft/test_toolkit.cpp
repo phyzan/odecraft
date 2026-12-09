@@ -61,7 +61,7 @@ TEMPLATE_TEST_CASE("Root mean square norms weigh each component by its scale", "
     // sqrt((1 + 1 + 9 + 9)/4) = sqrt(5)
     CHECK_THAT(rel_error(ode::rms_norm<SD, T>(q), T(sqrt(T(5)))), IsAtMost(4 * epsilon<T>()));
     // With scales (1, 1, 3, 3) every component weighs 1
-    CHECK_THAT(rel_error(ode::rms_norm<SD, T>(q, make_state<SD, T>({1, 1, 3, 3})), T(1)), IsAtMost(4 * epsilon<T>()));
+    CHECK_THAT(rel_error(ode::rms_norm<SD, T>(q, make_rhs<SD, T>({1, 1, 3, 3})), T(1)), IsAtMost(4 * epsilon<T>()));
 }
 
 TEMPLATE_TEST_CASE("Dense matrices are inverted multiplied and reduced to their determinant", "[toolkit][linalg]", ODECRAFT_TEST_SCALARS){
@@ -217,7 +217,7 @@ TEMPLATE_TEST_CASE("Numeric helpers", "[toolkit]", ODECRAFT_TEST_SCALARS){
         CHECK(out == b);
         ode::set_min(out, a, b);
         CHECK(out == a);
-        CHECK(ode::max_elem<T, SD>(make_state<SD, T>({1, 5, 2})) == T(5));
+        CHECK(ode::max_elem<T, SD>(make_rhs<SD, T>({1, 5, 2})) == T(5));
     }
     SECTION("step resizing within bounds"){
         T habs = 1, factor = 3;
@@ -252,7 +252,7 @@ TEMPLATE_TEST_CASE("Numeric helpers", "[toolkit]", ODECRAFT_TEST_SCALARS){
     SECTION("copying a state"){
         auto dst = make_state<SD, T>({0, 0, 0});
         const auto src = make_state<SD, T>({4, 5, 6});
-        ode::copy_state<SD, T>(dst, src);
+        ode::copy_state<typename SD::state_dtor, T>(dst, src);
         CHECK(same_state<SD>(dst, src));
     }
 }
@@ -294,6 +294,7 @@ TEST_CASE("The Jacobian policy follows from what a system provides", "[toolkit][
     using T = double;
     using SD = StaticSize<2>;
     using State = state_t<T, SD>;
+    using RhsState = rhs_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
 
     // An Rhs written for any state type is differentiated automatically
@@ -306,7 +307,7 @@ TEST_CASE("The Jacobian policy follows from what a system provides", "[toolkit][
     STATIC_REQUIRE(ode::getJacPolicy<T, SD, OscillatorWithJac<T, SD>>() == ode::JacPolicy::Exact);
     STATIC_REQUIRE(ode::getJacPolicy<T, SD, NullableNonlinear<T, SD>>() == ode::JacPolicy::Nullable);
 
-    STATIC_REQUIRE(ode::hasRhsFunc<Oscillator, T, State>);
+    STATIC_REQUIRE(ode::hasRhsFunc<Oscillator, T, State, RhsState>);
     STATIC_REQUIRE(ode::hasJacFunc<OscillatorWithJac<T, SD>, T, State, JacMat>);
     STATIC_REQUIRE_FALSE(ode::hasJacFunc<PlainOscillator<T, SD>, T, State, JacMat>);
     STATIC_REQUIRE(ode::hasNullableJac<NullableNonlinear<T, SD>>);
@@ -317,12 +318,17 @@ TEST_CASE("The Jacobian policy follows from what a system provides", "[toolkit][
 TEST_CASE("Callables are classified by the concepts the solvers constrain on", "[toolkit][concepts]"){
     using T = double;
     using State = std::array<T, 2>;
-    const auto rhs = [](State& out, T /*t*/, const State& q){ out = q; };
+    using Rhs = std::array<T, 3>; // an rhs-state of a type of its own
+    const auto rhs = [](Rhs& out, T /*t*/, const State& q){ out = {q[0], q[1], 0}; };
+    const auto mask = [](State& out, T /*t*/, const State& q){ out = q; };
     const auto objective = [](const T& t, const State& /*q*/) -> T { return t; };
     const auto observer = [](const T& /*t*/, const State& /*q*/, const T* /*checkpoint*/){ return true; };
     const auto interp = [](State& /*out*/, const T& /*t*/){};
 
-    STATIC_REQUIRE(ode::isRhsFunc<decltype(rhs), T, State>);
+    STATIC_REQUIRE(ode::isRhsFunc<decltype(rhs), T, State, Rhs>);
+    STATIC_REQUIRE_FALSE(ode::isRhsFunc<decltype(rhs), T, State, State>);
+    STATIC_REQUIRE(ode::isMaskFunc<decltype(mask), T, State>);
+    STATIC_REQUIRE_FALSE(ode::isMaskFunc<decltype(rhs), T, State>);
     STATIC_REQUIRE(ode::isObjFun<decltype(objective), T, State>);
     STATIC_REQUIRE_FALSE(ode::isObjFun<decltype(rhs), T, State>);
     STATIC_REQUIRE(ode::isObserver<decltype(observer), T, State>);

@@ -109,11 +109,13 @@ pbox::Box<ODE<double, FieldSD<NDIM>>> VectorField<Derived, NDIM, AS_VIRTUAL>::ge
     bool normalized) const{
 
     using State = FieldState<NDIM>;
+    using RhsState = rhs_t<double, FieldSD<NDIM>>;
+    using RealRhs = real_rhs_t<double, FieldSD<NDIM>>;
     using Result = pbox::Box<ODE<double, FieldSD<NDIM>>>;
     const size_t nd = this->ndim();
     State q0(x0, nd);
-    State rtol_state = detail::uniform_state<NDIM>(nd, rtol);
-    State atol_state = detail::uniform_state<NDIM>(nd, atol);
+    RealRhs rtol_state = detail::uniform_state<NDIM>(nd, rtol);
+    RealRhs atol_state = detail::uniform_state<NDIM>(nd, atol);
 
     // S is the tag of the stepper with id `method`
     return Steppers::from_stepper<Result>(method, [&]<typename S>() -> Result {
@@ -121,7 +123,7 @@ pbox::Box<ODE<double, FieldSD<NDIM>>> VectorField<Derived, NDIM, AS_VIRTUAL>::ge
             return pbox::make_box<ODE<double, FieldSD<NDIM>>>(
                 S{},
                 OdeData{
-                    [this](State& out, double t, const State& q){
+                    [this](RhsState& out, double t, const State& q){
                         THIS->OdeFuncNorm(out.data(), t, q.data());
                     },},
                     0.0, std::move(q0), std::move(rtol_state), std::move(atol_state), min_step, max_step, stepsize, direction, EventList<double, State>{}
@@ -130,7 +132,7 @@ pbox::Box<ODE<double, FieldSD<NDIM>>> VectorField<Derived, NDIM, AS_VIRTUAL>::ge
             return pbox::make_box<ODE<double, FieldSD<NDIM>>>(
                 S{},
                 OdeData{
-                    [this](State& out, double t, const State& q){
+                    [this](RhsState& out, double t, const State& q){
                         THIS->OdeFunc(out.data(), t, q.data());
                     }},
                     0.0, std::move(q0), std::move(rtol_state), std::move(atol_state), min_step, max_step, stepsize, direction, EventList<double, State>{}

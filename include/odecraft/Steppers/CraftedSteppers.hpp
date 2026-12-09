@@ -38,8 +38,8 @@ namespace tags = ::ode::tags;
  * @param ode       Rhs and optional Jacobian.
  * @param t0        Initial time.
  * @param q0        Initial state; its shape fixes the shape of the system.
- * @param rtol      Relative error tolerance, per component of the state.
- * @param atol      Absolute error tolerance, per component of the state.
+ * @param rtol      Relative error tolerance, per component of @p q0.
+ * @param atol      Absolute error tolerance, per component of @p q0.
  * @param min_step  Lower bound on the step size; 0 for none.
  * @param max_step  Upper bound on the step size; 0 for none.
  * @param stepsize  Initial step size; 0 to pick one automatically.

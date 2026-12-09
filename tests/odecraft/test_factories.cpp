@@ -21,7 +21,7 @@ template<typename T, typename SD>
 struct Setup {
     T t0 = 0;
     state_t<T, SD> q0 = Oscillator::at<SD>(T(0));
-    real_state_t<T, SD> tol = uniform_like<SD, T>(q0, T(std::is_same_v<T, float> ? 1e-6 : 1e-10));
+    real_rhs_t<T, SD> tol = uniform_rhs_like<SD, T>(q0, T(std::is_same_v<T, float> ? 1e-6 : 1e-10));
 };
 
 
@@ -158,15 +158,15 @@ TEMPLATE_TEST_CASE("The virtual interface reaches every method of a solver", "[f
                 CHECK(solver.get_method() == "RK45");
                 CHECK(solver.get_auto_step() == concrete.auto_step());
                 CHECK(solver.get_auto_step(T(1), s.q0) == concrete.auto_step(T(1), s.q0));
-                State out = s.q0;
+                auto out = ode::rhs_like<SD>(s.q0);
                 solver.get_rhs(out, T(0), make_state<SD, T>({2, 3}));
-                CHECK(same_state<SD>(out, make_state<SD, T>({3, -2})));
+                CHECK(same_state<SD>(out, make_rhs<SD, T>({3, -2})));
                 auto J = make_jacmat<SD, T>(s.q0), J_concrete = J;
                 solver.get_jac(J, T(0), s.q0);
                 concrete.jac(J_concrete, T(0), s.q0);
                 CHECK(max_matrix_error(J, J_concrete, 2).value == 0);
-                solver.get_jac(J, T(0), s.q0, uniform_like<SD, T>(s.q0, T(1e-3)));
-                concrete.jac(J_concrete, T(0), s.q0, uniform_like<SD, T>(s.q0, T(1e-3)));
+                solver.get_jac(J, T(0), s.q0, uniform_rhs_like<SD, T>(s.q0, T(1e-3)));
+                concrete.jac(J_concrete, T(0), s.q0, uniform_rhs_like<SD, T>(s.q0, T(1e-3)));
                 CHECK(max_matrix_error(J, J_concrete, 2).value == 0);
                 std::ostringstream text;
                 text << std::setprecision(5);

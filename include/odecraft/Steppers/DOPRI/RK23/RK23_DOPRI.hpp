@@ -20,8 +20,8 @@ namespace detail{
 /// (FSAL) stage. Returns the scaled error norm.
 template<typename T, typename SD, typename Atab, typename Btab, typename Ctab, typename Etab, typename RhsFn>
 T rk23_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T, SD>& q,
-                 std::array<state_t<T, SD>, 4>& K, state_t<T, SD>& r, real_state_t<T, SD>& worker,
-                 const real_state_t<T, SD>& rtol, const real_state_t<T, SD>& atol,
+                 std::array<rhs_t<T, SD>, 4>& K, state_t<T, SD>& r, real_rhs_t<T, SD>& scaled_err,
+                 const real_rhs_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol,
                  const Atab& A, const Btab& B, const Ctab& C, const Etab& E, RhsFn&& rhs);
 
 } // namespace ode::detail
@@ -35,7 +35,8 @@ class RK23 : public detail::BaseDispatcher<GetDerived<RK23<T, SD, OdeType, SP, D
 
 public:
     using State = state_t<T, SD>;
-    using RealState = real_state_t<T, SD>;
+    using RhsState = rhs_t<T, SD>;
+    using RealRhs = real_rhs_t<T, SD>;
 
     static constexpr size_t Nstages       = 3;
     static constexpr size_t Norder        = 3;
@@ -43,7 +44,7 @@ public:
     static constexpr int    ERR_EST_ORDER = 2;
     static constexpr bool   IS_IMPLICIT   = false;
 
-    RK23(OdeType ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    RK23(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
 
     DEFAULT_RULE_OF_FOUR(RK23)
 
@@ -80,13 +81,13 @@ private:
     detail::CoefTable<T, &Pmatrix> P;
 
     // the stages of the last step: K_[0] the derivative at its start, K_[Nstages] at its end (FSAL)
-    mutable std::array<State, Nstages+1>    K_;
-    mutable std::array<State, INTERP_ORDER> coef_mat;
-    mutable bool                            coef_mat_is_cached_ = false;
+    mutable std::array<RhsState, Nstages+1>     K_;
+    mutable std::array<RhsState, INTERP_ORDER>  coef_mat;
+    mutable bool                                coef_mat_is_cached_ = false;
 
     // the stage input and the scaled errors of a sweep
-    worker_t<State>                         r_scratch_;
-    worker_t<RealState>                     real_scratch;
+    worker_t<State>                             ystage_scratch_;
+    worker_t<RealRhs>                         err_scratch_;
 
     T ERR_EXP = T(-1)/T(ERR_EST_ORDER+1); // Boost uses -1/(error_order+1) for both increase and decrease
     T INC_EXP = T(-1)/T(Norder);

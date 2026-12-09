@@ -2,6 +2,7 @@
 
 
 #include "Tools.hpp"
+#include <concepts>
 #include <cstddef>
 #include <utility>
 
@@ -9,25 +10,32 @@
 namespace ode{
 
 
-template<typename SD, typename T>
-T rms_norm(const state_t<T, SD>& state){
+// A state or an rhs-state of the system SD
+template<typename V, typename T, typename SD>
+concept isStateOrRhs = std::same_as<V, state_t<T, SD>> || std::same_as<V, rhs_t<T, SD>>;
+
+// The rms norm of v, a state or an rhs-state of SD
+template<typename SD, typename T, isStateOrRhs<T, SD> V>
+T rms_norm(const V& v){
     T norm2{0};
     size_t n = 0;
     SD::for_each([&norm2, &n](const value_t<T, SD>& s){
         norm2 += SD::norm_sqr(s);
         ++n;
-    }, state);
+    }, v);
     return sqrt(norm2/n);
 }
 
-template<typename SD, typename T>
-T rms_norm(const state_t<T, SD>& state, const real_state_t<T, SD>& scale){
+// The rms norm of v, a state or an rhs-state of SD, each element in units of the same one of scale,
+// e.g. atol + rtol*|q|
+template<typename SD, typename T, isStateOrRhs<T, SD> V>
+T rms_norm(const V& v, const real_rhs_t<T, SD>& scale){
     T norm2{0};
     size_t n = 0;
     SD::for_each([&norm2, &n](const value_t<T, SD>& s_i, const T& scale_i){
         norm2 += SD::norm_sqr(s_i) / (scale_i*scale_i);
         ++n;
-    }, state, scale);
+    }, v, scale);
     return sqrt(norm2/n);
 }
 

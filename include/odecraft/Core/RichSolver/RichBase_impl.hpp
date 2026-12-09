@@ -53,7 +53,7 @@ std::ostream& RichSolver<Derived, T, SD, OdeType, SP>::ShowState(std::ostream& o
 // PUBLIC MODIFIERS
 
 template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-RichSolver<Derived, T, SD, OdeType, SP>::RichSolver(OdeType ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> evs) : Base(std::move(ode), t0, std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir), evt_col(std::move(evs)) {
+RichSolver<Derived, T, SD, OdeType, SP>::RichSolver(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> evs) : Base(std::move(ode), t0, std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir), evt_col(std::move(evs)) {
     this->evt_col.setup(t0, this->vector_new(), this->direction());
 }
 
@@ -137,7 +137,7 @@ void RichSolver<Derived, T, SD, OdeType, SP>::FillCurrentState(State& out) const
         // through, since it shows the unmasked state until it has been processed.
         const MaskedState<T, State>* ms = evt_col.masked_state();
         assert(ms != nullptr && "Solver is at a canon event but has no masked state");
-        copy_state<SD>(out, ms->masked_vector);
+        copy_state<typename SD::state_dtor>(out, ms->masked_vector);
     } else {
         Base::FillCurrentState(out);
     }

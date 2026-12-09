@@ -65,14 +65,14 @@ auto oscillator_stepper(const T& t0, int dir, ObjFunData<T, ObjFun>... objective
     const Settings<T> s = settings<Stepper, T>();
     const auto q0 = Oscillator::at<SD>(t0);
     return ode::getEventStepper<Stepper, SolverPolicy::Static, T, SD>(std::tuple{objectives...}, Oscillator{}, t0, q0,
-        uniform_like<SD, T>(q0, s.rtol), uniform_like<SD, T>(q0, s.atol), T(0), T(0), s.stepsize, dir);
+        uniform_rhs_like<SD, T>(q0, s.rtol), uniform_rhs_like<SD, T>(q0, s.atol), T(0), T(0), s.stepsize, dir);
 }
 
 /// @brief A static event stepper of uniform motion with unit steps, which every stepper integrates exactly.
 template<typename Stepper, typename SD, typename T, typename... ObjFun>
 auto unit_step_stepper(int dir, ObjFunData<T, ObjFun>... objectives){
     const auto q0 = make_state<SD, T>({0, 0});
-    const auto loose = uniform_like<SD, T>(q0, T(1));
+    const auto loose = uniform_rhs_like<SD, T>(q0, T(1));
     return ode::getEventStepper<Stepper, SolverPolicy::Static, T, SD>(std::tuple{std::move(objectives)...}, UniformMotion{}, T(0), q0,
         loose, loose, T(0), T(1), T(1), dir);
 }
@@ -234,7 +234,7 @@ TEMPLATE_TEST_CASE("A single objective stepper takes its objective with its sett
     using Single = ode::SingleStaticEventStepper<tags::RK45, T, SD, Oscillator, SolverPolicy::Static, Objective>;
     const Settings<T> s = settings<tags::RK45, T>();
     const auto q0 = Oscillator::at<SD>(T(0));
-    const auto rtol = uniform_like<SD, T>(q0, s.rtol), atol = uniform_like<SD, T>(q0, s.atol);
+    const auto rtol = uniform_rhs_like<SD, T>(q0, s.rtol), atol = uniform_rhs_like<SD, T>(q0, s.atol);
     // x - 0.5 = cos t - 0.5 falls through zero at pi/3 and rises through it at 5pi/3
     const T pi = T(acos(T(-1)));
 
@@ -281,7 +281,7 @@ TEMPLATE_TEST_CASE("A stepper class can build its objectives in", "[events][stat
     using SD = StaticSize<2>;
     const Settings<T> s = settings<tags::RK45, T>();
     const auto q0 = Oscillator::at<SD>(T(0));
-    Bouncer<T, SD> solver(T(0), q0, uniform_like<SD, T>(q0, s.rtol), uniform_like<SD, T>(q0, s.atol));
+    Bouncer<T, SD> solver(T(0), q0, uniform_rhs_like<SD, T>(q0, s.rtol), uniform_rhs_like<SD, T>(q0, s.atol));
     // cos t = 0.5 at pi/3, -0.5 at 2pi/3 and 4pi/3, 0.5 again at 5pi/3
     const auto hits = record_objectives(solver, T(6));
     CHECK(objectives_of(hits) == std::vector<int>{0, 1, 1, 0});
@@ -291,7 +291,7 @@ TEMPLATE_TEST_CASE("A static event stepper works through the virtual interface",
     using T = TestType;
     using SD = StaticSize<2>;
     const auto q0 = make_state<SD, T>({0, 0});
-    const auto loose = uniform_like<SD, T>(q0, T(1));
+    const auto loose = uniform_rhs_like<SD, T>(q0, T(1));
     auto solver = ode::getEventStepper<tags::RK45, SolverPolicy::Virtual, T, SD>(
         std::tuple{ObjFunData<T, LevelOf<SD, T>>{.func = {0, 0.3}}}, UniformMotion{}, T(0), q0, loose, loose, T(0), T(1), T(1), 1);
     ode::OdeSolver<T, SD>& base = solver;

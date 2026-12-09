@@ -6,7 +6,7 @@
  *
  * Links after Interpolators.
  *
- * Both event kinds are compiled with `MaskFunc = rhs_t<T>` only. That single instantiation
+ * Both event kinds are compiled with `MaskFunc = maskfunc_t<T>` only. That single instantiation
  * covers the unmasked case too: EventBase::is_masked() tests a nullable MaskFunc against
  * nullptr at runtime, so passing a null mask behaves exactly like an unmasked event.
  */
@@ -43,11 +43,11 @@ using MaskedState = ::ode::MaskedState<T, S>;
 
 /// @brief Zero-crossing event, as compiled into the library.
 template<typename T, typename S = State<T>>
-using PreciseEvent = ::ode::PreciseEvent<T, S, objfun_t<T, S>, rhs_t<T, S>, EventPolicy::Virtual>;
+using PreciseEvent = ::ode::PreciseEvent<T, S, objfun_t<T, S>, maskfunc_t<T, S>, EventPolicy::Virtual>;
 
 /// @brief Fixed-interval event, as compiled into the library.
 template<typename T, typename S = State<T>>
-using PeriodicEvent = ::ode::PeriodicEvent<T, S, rhs_t<T, S>, EventPolicy::Virtual>;
+using PeriodicEvent = ::ode::PeriodicEvent<T, S, maskfunc_t<T, S>, EventPolicy::Virtual>;
 
 
 /// @brief Collect events into an EventList, taking ownership of them.
@@ -81,7 +81,7 @@ BoxedEvent<T> make_precise_event(
     objfun_t<T> obj_fun,
     T event_tol,
     int dir,
-    rhs_t<T> mask = nullptr,
+    maskfunc_t<T> mask = nullptr,
     bool delay_mask = false
 );
 
@@ -96,7 +96,7 @@ template<typename T>
 BoxedEvent<T> make_periodic_event(
     std::string name,
     T period,
-    rhs_t<T> mask = nullptr,
+    maskfunc_t<T> mask = nullptr,
     bool delay_mask = false
 );
 
@@ -107,7 +107,7 @@ BoxedEvent<T, VarState<T>> make_variational_precise_event(
     objfun_t<T, VarState<T>> obj_fun,
     T event_tol,
     int dir,
-    rhs_t<T, VarState<T>> mask = nullptr,
+    maskfunc_t<T, VarState<T>> mask = nullptr,
     bool delay_mask = false
 );
 
@@ -116,7 +116,7 @@ template<typename T>
 BoxedEvent<T, VarState<T>> make_variational_periodic_event(
     std::string name,
     T period,
-    rhs_t<T, VarState<T>> mask = nullptr,
+    maskfunc_t<T, VarState<T>> mask = nullptr,
     bool delay_mask = false
 );
 
@@ -126,9 +126,9 @@ BoxedEvent<T, VarState<T>> make_variational_periodic_event(
 namespace ode{
 
 
-#define ODECRAFT_EXTERN_EVENTS_OF(T, S)                                                         \
-    extern template class PreciseEvent<T, S, objfun_t<T, S>, rhs_t<T, S>, EventPolicy::Virtual>;\
-    extern template class PeriodicEvent<T, S, rhs_t<T, S>, EventPolicy::Virtual>;               \
+#define ODECRAFT_EXTERN_EVENTS_OF(T, S)                                                                 \
+    extern template class PreciseEvent<T, S, objfun_t<T, S>, maskfunc_t<T, S>, EventPolicy::Virtual>;\
+    extern template class PeriodicEvent<T, S, maskfunc_t<T, S>, EventPolicy::Virtual>;               \
     extern template class EventCollection<T, S>;
 
 #define ODECRAFT_EXTERN_EVENTS(T)                                       \
@@ -146,12 +146,12 @@ ODECRAFT_FOR_EACH_SCALAR(ODECRAFT_EXTERN_EVENTS)
 namespace ode::crafted{
 
 #define ODECRAFT_EXTERN_EVENT_MAKERS(T)                                                                     \
-    extern template BoxedEvent<T> make_precise_event<T>(std::string, objfun_t<T>, T, int, rhs_t<T>, bool);  \
-    extern template BoxedEvent<T> make_periodic_event<T>(std::string, T, rhs_t<T>, bool);                   \
+    extern template BoxedEvent<T> make_precise_event<T>(std::string, objfun_t<T>, T, int, maskfunc_t<T>, bool);  \
+    extern template BoxedEvent<T> make_periodic_event<T>(std::string, T, maskfunc_t<T>, bool);                   \
     extern template BoxedEvent<T, VarState<T>> make_variational_precise_event<T>(                           \
-        std::string, objfun_t<T, VarState<T>>, T, int, rhs_t<T, VarState<T>>, bool);                        \
+        std::string, objfun_t<T, VarState<T>>, T, int, maskfunc_t<T, VarState<T>>, bool);                        \
     extern template BoxedEvent<T, VarState<T>> make_variational_periodic_event<T>(                          \
-        std::string, T, rhs_t<T, VarState<T>>, bool);
+        std::string, T, maskfunc_t<T, VarState<T>>, bool);
 
 ODECRAFT_FOR_EACH_SCALAR(ODECRAFT_EXTERN_EVENT_MAKERS)
 

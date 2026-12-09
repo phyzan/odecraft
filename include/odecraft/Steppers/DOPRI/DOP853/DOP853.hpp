@@ -44,21 +44,22 @@ namespace detail{
 /// the sweep fills K[1..12], K[12] being the final (FSAL) stage. Returns the scaled error norm.
 template<typename T, typename SD, typename Atab, typename Ctab, typename Etab, typename RhsFn>
 T dop853_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T, SD>& q,
-                   std::array<state_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, state_t<T, SD>& r,
-                   const real_state_t<T, SD>& rtol, const real_state_t<T, SD>& atol,
+                   std::array<rhs_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, state_t<T, SD>& r,
+                   const real_rhs_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol,
                    const Atab& A, const Ctab& C, const Etab& E3, const Etab& E5, RhsFn&& rhs);
 
 /// @brief DOP853's combined 3rd/5th order embedded error norm (Hairer, Norsett & Wanner), of the
 /// step from q to q_new whose stages are K.
 template<typename T, typename SD, typename Etab>
-T dop853_error_norm(const std::array<state_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, const Etab& E3, const Etab& E5,
+T dop853_error_norm(const std::array<rhs_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, const Etab& E3, const Etab& E5,
                     const state_t<T, SD>& q, const state_t<T, SD>& q_new, cache_t<T> h,
-                    const real_state_t<T, SD>& rtol, const real_state_t<T, SD>& atol);
+                    const real_rhs_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol);
 
-/// @brief The dense output at t of the step [t1, t2] that starts at y1, from its coefficients F.
+/// @brief The dense output at t of the step [t1, t2] that starts at y1, from its coefficients F,
+/// rhs-states: the first is y2 - y1.
 template<typename T, typename SD>
 void coef_mat_interp_dop853(state_t<T, SD>& result, const T& t, const T& t1, const T& t2, const state_t<T, SD>& y1,
-                            const std::array<state_t<T, SD>, DOP_COEFS<T>::INTERP_ORDER>& F);
+                            const std::array<rhs_t<T, SD>, DOP_COEFS<T>::INTERP_ORDER>& F);
 
 } // namespace ode::detail
 
@@ -73,7 +74,8 @@ class DOP853 : public detail::BaseDispatcher<GetDerived<DOP853<T, SD, OdeType, S
 
 public:
     using State = state_t<T, SD>;
-    using RealState = real_state_t<T, SD>;
+    using RhsState = rhs_t<T, SD>;
+    using RealRhs = real_rhs_t<T, SD>;
 
     static constexpr size_t N_STAGES       = Coefs::N_STAGES;       // 12
     static constexpr size_t N_STAGES_EXT   = Coefs::N_STAGES_EXT;   // 16: the FSAL stage, then 3 for dense output only
@@ -82,7 +84,7 @@ public:
     static constexpr int    ERR_EST_ORDER  = Coefs::ERR_EST_ORDER;  // 7
     static constexpr bool   IS_IMPLICIT    = false;
 
-    DOP853(OdeType ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    DOP853(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
 
     DEFAULT_RULE_OF_FOUR(DOP853)
 
@@ -110,10 +112,10 @@ private:
     typename Coefs::DOP_E E5 = Coefs::make_E5();
 
     T                                           h_last_ = 0; // step size actually used by the last sweep
-    mutable std::array<State, N_STAGES_EXT>     K_;          // the stages of the last step
-    mutable std::array<State, INTERP_ORDER>     coef_mat_;
+    mutable std::array<RhsState, N_STAGES_EXT>  K_;          // the stages of the last step
+    mutable std::array<RhsState, INTERP_ORDER>  coef_mat_;
     mutable bool                                coef_mat_is_cached_ = false;
-    worker_t<State>                             r_scratch_;  // the stage input of a sweep
+    worker_t<State>                             ystage_scratch_; // the stage input of a sweep
 
     T ERR_EXP = T(-1)/T(ERR_EST_ORDER+1);
     T INC_EXP = T(-1)/T(Norder);

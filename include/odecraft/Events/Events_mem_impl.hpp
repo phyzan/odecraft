@@ -44,15 +44,15 @@ bool PreciseEvent<T, State, Target, MaskFunc, EP, Derived>::locate_impl(T& t_out
     }
 
     T f_new = this->obj_fun(t_new, q_new);
-    decltype(auto) worker = this->worker_.get();
+    decltype(auto) y = this->y_scratch_.get();
 
     RootStatus rs = bisect_root(
         t_out,
         static_cast<T*>(nullptr),
         [&](const T& t){
             // interpolate the state vector at time t, and pass the value on vec
-            f(worker, t);
-            return this->obj_fun(t, worker);
+            f(y, t);
+            return this->obj_fun(t, y);
         },
         t_old, t_new,
         std::move(f_old), std::move(f_new),
@@ -158,9 +158,9 @@ bool EventCollection<T, State>::detect_all_between(
             events[masked_idx]->apply_mask(masked_data.masked_vector, t_mask, q_new);
         } else {
             // Interpolate state at mask time
-            decltype(auto) worker = this->worker_.get();
-            f(worker, t_mask);
-            events[masked_idx]->apply_mask(masked_data.masked_vector, t_mask, worker);
+            decltype(auto) y = this->y_scratch_.get();
+            f(y, t_mask);
+            events[masked_idx]->apply_mask(masked_data.masked_vector, t_mask, y);
         }
                 
         masked_data.time = t_mask;

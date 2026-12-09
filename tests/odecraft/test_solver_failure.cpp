@@ -54,7 +54,7 @@ auto singular_solver(){
 template<typename SD, typename T>
 auto min_step_solver(){
     const auto q0 = make_state<SD, T>({2});
-    const auto tols = make_state<SD, T>({T(1e-8)});
+    const auto tols = make_rhs<SD, T>({T(1e-8)});
     auto solver = ode::getSolver<SD, SolverPolicy::Static>(tags::BDF{}, StiffDecay{}, T(0), q0, tols, tols, T(0.1), T(0), T(0.2));
     REQUIRE_FALSE(solver.advance_until(T(5)));
     return solver;

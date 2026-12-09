@@ -6,7 +6,7 @@ namespace ode{
 
 template<typename Stepper, typename T, typename SD, typename OdeType, SolverPolicy SP, typename... ObjFun>
 template<typename... Args>
-StaticEventStepper<Stepper, T, SD, OdeType, SP, ObjFun...>::StaticEventStepper(std::tuple<ObjFunData<T, ObjFun>...> funcs, OdeType ode, T t0, State q0, Args&&... args) : Base(std::move(ode), std::move(t0), q0, std::forward<Args>(args)...), worker(q0), obj(std::move(funcs)){
+StaticEventStepper<Stepper, T, SD, OdeType, SP, ObjFun...>::StaticEventStepper(std::tuple<ObjFunData<T, ObjFun>...> funcs, OdeType ode, T t0, State q0, Args&&... args) : Base(std::move(ode), std::move(t0), q0, std::forward<Args>(args)...), yevent_scratch(q0), obj(std::move(funcs)){
     this->cache_current_signs();
 }
 
@@ -103,13 +103,13 @@ bool StaticEventStepper<Stepper, T, SD, OdeType, SP, ObjFun...>::RequestTimeFloo
                 const T& t_old = this->t_old();
                 const State& q_old = this->vector_old();
                 T f_old = std::get<I>(obj).func(t_old, q_old);
-                decltype(auto) w_state = worker.get();
+                decltype(auto) y = yevent_scratch.get();
                 RootStatus rs = bisect_root(
                     values[I],
                     static_cast<T*>(nullptr),
                     [&, f_open = Base::local_interp_impl()](const T& t){
-                        f_open(w_state, t);
-                        return std::get<I>(obj).func(t, w_state);
+                        f_open(y, t);
+                        return std::get<I>(obj).func(t, y);
                     },
                     t_old,
                     this->t_new(),

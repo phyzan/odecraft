@@ -49,7 +49,8 @@ namespace ode::interp::uni{
     extern template void lin_interp<T, D>(S&, const T&, const T&, const T&,                 \
                                           const S&, const S&);                              \
     extern template void coef_mat_interp<T, D>(S&, const T&, const T&, const T&,            \
-                                               const S&, const S&, const S*, size_t);
+                                               const S&, const S&,                          \
+                                               const ::ode::rhs_t<T, D>*, size_t);
 
 #define ODECRAFT_EXTERN_INTERPOLATORS(T)                                                    \
     extern template class Interval<T>;                                                      \

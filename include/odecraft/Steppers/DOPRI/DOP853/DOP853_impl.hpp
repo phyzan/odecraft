@@ -391,7 +391,7 @@ namespace detail{
 
 template<typename T, typename SD>
 void coef_mat_interp_dop853(state_t<T, SD>& result, const T& t, const T& t1, const T& t2, const state_t<T, SD>& y1,
-                            const std::array<state_t<T, SD>, DOP_COEFS<T>::INTERP_ORDER>& F){
+                            const std::array<rhs_t<T, SD>, DOP_COEFS<T>::INTERP_ORDER>& F){
     // The Horner-like scheme from scipy, alternating theta and (1 - theta):
     // y = y1 + x*(F0 + (1-x)*(F1 + x*(F2 + (1-x)*(F3 + x*(F4 + (1-x)*(F5 + x*F6))))))
     assert( (t != t1 && t != t2) && "coef_mat_interp_dop853 must only be called on the open interval");
@@ -414,9 +414,9 @@ void coef_mat_interp_dop853(state_t<T, SD>& result, const T& t, const T& t1, con
 }
 
 template<typename T, typename SD, typename Etab>
-T dop853_error_norm(const std::array<state_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, const Etab& E3, const Etab& E5,
+T dop853_error_norm(const std::array<rhs_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, const Etab& E3, const Etab& E5,
                     const state_t<T, SD>& q, const state_t<T, SD>& q_new, cache_t<T> h,
-                    const real_state_t<T, SD>& rtol, const real_state_t<T, SD>& atol){
+                    const real_rhs_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol){
     // Combination of 3rd and 5th order embedded error estimates (Hairer, Norsett & Wanner):
     // error_norm = |h| * ||err5||_2 / sqrt(||err5||_2^2 + 0.01 * ||err3||_2^2) / sqrt(n)
     using S = value_t<T, SD>;
@@ -448,8 +448,8 @@ T dop853_error_norm(const std::array<state_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>
 
 template<typename T, typename SD, typename Atab, typename Ctab, typename Etab, typename RhsFn>
 XDIFF_FORCEINLINE T dop853_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T, SD>& q,
-                   std::array<state_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, state_t<T, SD>& r,
-                   const real_state_t<T, SD>& rtol, const real_state_t<T, SD>& atol,
+                   std::array<rhs_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, state_t<T, SD>& r,
+                   const real_rhs_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol,
                    const Atab& A, const Ctab& C, const Etab& E3, const Etab& E5, RhsFn&& rhs){
     // Stage i: r = q + h * sum_j A(i, j) K[j] over the j with a nonzero A(i, j), then K[i] = f(t + C[i] h, r)
     rk_stage<SD>(r, q, h, K, A, 1,  stages<0>);                                 rhs(K[1],  t + C[1]*h,  r);
@@ -482,12 +482,12 @@ XDIFF_FORCEINLINE T dop853_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T>
 // ============================================================================
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-DOP853<T, SD, OdeType, SP, Derived>::DOP853(OdeType ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
+DOP853<T, SD, OdeType, SP, Derived>::DOP853(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
     : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), min_step, max_step, stepsize, direction, std::move(events)),
-      r_scratch_(q0) {
-    // the arrays of states take the shape of q0 too
-    K_.fill(q0);
-    coef_mat_.fill(q0);
+      ystage_scratch_(q0) {
+    // the stages and the dense-output coefficients take the shape of the rhs at q0
+    K_.fill(rhs_like<SD>(q0));
+    coef_mat_.fill(K_[0]);
     this->rhs(K_[N_STAGES], t0, q0);
 }
 
@@ -518,7 +518,7 @@ void DOP853<T, SD, OdeType, SP, Derived>::cache_coef_matrix() const{
     const T& t_old = this->t_old();
     const State& y_old = this->vector_old();
     const State& y_new = this->vector_new();
-    decltype(auto) r = r_scratch_.get();
+    decltype(auto) r = ystage_scratch_.get();
 
     // Three extra stages, evaluated only for dense-output interpolation.
     detail::rk_stage<SD>(r, y_old, h, K_, A, 13, detail::stages<0, 6, 7, 8, 9, 10, 11, 12>);
@@ -528,7 +528,8 @@ void DOP853<T, SD, OdeType, SP, Derived>::cache_coef_matrix() const{
     detail::rk_stage<SD>(r, y_old, h, K_, A, 15, detail::stages<0, 5, 6, 7, 8, 12, 13, 14>);
     this->rhs(K_[15], t_old + C[15]*h, r);
 
-    // F[0..2], from the end points of the step and the derivatives there: K[0] and K[12]
+    // F[0..2], from the end points of the step and the derivatives there: K[0] and K[12]. Like
+    // the rest, they are rhs-states: F[0] = delta_y is the displacement of the step
     SD::for_each([&h](S& F0, S& F1, S& F2, const S& y_old_i, const S& y_new_i, const S& f_old_i, const S& f_new_i){
         F0 = y_new_i - y_old_i;                                     // delta_y
         F1 = h*f_old_i - (y_new_i - y_old_i);                       // h*f_old - delta_y
@@ -544,7 +545,7 @@ void DOP853<T, SD, OdeType, SP, Derived>::cache_coef_matrix() const{
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
 T DOP853<T, SD, OdeType, SP, Derived>::step_impl(T& t_new, State& q_new, const T& t, const T& h, const State& q){
-    decltype(auto) rhs_scratch = r_scratch_.get();
+    decltype(auto) r = ystage_scratch_.get(); // the stage input, a state
     h_last_ = h; // remembered for the dense-output coefficients
     return detail::dop853_step_impl<T, SD>(
         t_new,
@@ -553,11 +554,11 @@ T DOP853<T, SD, OdeType, SP, Derived>::step_impl(T& t_new, State& q_new, const T
         h,
         q,
         K_,
-        rhs_scratch,
+        r,
         this->rtol(),
         this->atol(),
         A, C, E3, E5,
-        [this](State& out, const T& time, const State& y){
+        [this](RhsState& out, const T& time, const State& y){
             this->rhs(out, time, y);
         }
     );
@@ -567,7 +568,7 @@ template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename De
 StepResult DOP853<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_new, T& habs_new, State& q_new, const T& t, const T& habs, const State& q){
     coef_mat_is_cached_ = false; // K_ is about to change
     // FSAL: the previous step's last stage becomes this step's first
-    copy_state<SD>(K_[0], K_[N_STAGES]);
+    copy_state<typename SD::rhs_dtor>(K_[0], K_[N_STAGES]);
     return detail::rk_adapt_step<T, SD>(
         t_new, habs_new, q_new, t, habs, q,
         this->min_step(),

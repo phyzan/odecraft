@@ -150,7 +150,7 @@ protected:
  *                 - static constexpr int ERR_EST_ORDER
  *                 - adapt_impl(), local_interp_impl()
  * @tparam T       Scalar type for computations (e.g., double, float).
- * @tparam SD      The State Descriptor
+ * @tparam SD      The System Descriptor
  * @tparam OdeType class containing the Rhs and Jac members
  * @tparam SP      Solver policy controlling behavior (see SolverPolicy enum).
  *
@@ -161,7 +161,7 @@ protected:
 template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
 class BaseSolver : public StepperHook<Derived, T, SD, SP> {
 
-    static_assert(hasRhsFunc<OdeType, T, state_t<T, SD>>, "Invalid OdeType::Rhs signature");
+    static_assert(hasRhsFunc<OdeType, T, state_t<T, SD>, rhs_t<T, SD>>, "Invalid OdeType::Rhs signature");
 
 public:
 
@@ -170,16 +170,18 @@ public:
     /// the virtual ones. Not virtual_base: clone() overrides OdeSolver::clone(), and a
     /// std::unique_ptr return type cannot be covariant.
     using clone_type = std::conditional_t<std::is_void_v<virtual_base>, Derived, OdeSolver<T, SD>>;
-    using state_descriptor = SD;
+    using system_descriptor = SD;
     using real_type = T;
     using value_type = value_t<T, SD>;
     using ode_type = OdeType;
     using State = state_t<T, SD>;
+    using RhsState = rhs_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
-    using RealState = typename SD::template state_type<T>;
+    using RealRhs = real_rhs_t<T, SD>;
 
+    // What the Rhs writes when called on seeds
     template<int Order>
-    using DualState = dual_state_t<T, SD, Order>;
+    using DualRhs = dual_rhs_t<T, SD, Order>;
 
     template<int Order>
     using SeedState = seed_state_t<T, SD, Order>;
@@ -193,12 +195,12 @@ public:
 
     /**
      * @brief Evaluate the right-hand side of the ODE system.
-     * @param[out] out  Output state for the derivative dq/dt.
+     * @param[out] out  Output rhs-state for the derivative dq/dt.
      * @param[in]  t    Integration parameter.
      * @param[in]  q    State vector
      * @note noexcept unless ODECRAFT_RHS_THROWS is defined.
     */
-    void                 rhs(State& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw);
+    void                 rhs(RhsState& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw);
 
     /**
      * @brief Compute the Jacobian matrix of the ODE system.
@@ -213,7 +215,7 @@ public:
     */
     void                 jac(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw);
 
-    void                 jac(JacMat& out, const T& t, const State& q, const State& dq) const noexcept(!detail::rhs_may_throw);
+    void                 jac(JacMat& out, const T& t, const State& q, const RhsState& dq) const noexcept(!detail::rhs_may_throw);
 
     /**
      * @brief Approximate the Jacobian using central finite differences.
@@ -228,9 +230,9 @@ public:
      * @param[out] out  Output Jacobian matrix in column-major order (size Nsys x Nsys).
      * @param[in]  t    Integration parameter.
      * @param[in]  q    State vector
-     * @param[in] dq    Perturbation state vector to use for finite differences
+     * @param[in] dq    The step along each element of the state for the finite differences, a displacement (rhs-state)
     */
-    void                 jac_approx(JacMat& out, const T& t, const State& q, const State& dq) const noexcept(!detail::rhs_may_throw);
+    void                 jac_approx(JacMat& out, const T& t, const State& q, const RhsState& dq) const noexcept(!detail::rhs_may_throw);
 
     // ACCESSORS
 
@@ -262,10 +264,10 @@ public:
     int                 direction() const;
 
     /// @brief Get the relative tolerance for error control.
-    const RealState&    rtol() const;
+    const RealRhs&    rtol() const;
 
     /// @brief Get the absolute tolerance for error control.
-    const RealState&    atol() const;
+    const RealRhs&    atol() const;
 
     /// @brief Get the minimum allowed step size.
     const T&            min_step() const;
@@ -414,9 +416,9 @@ public:
 
     // VIRTUAL INTERFACE ALIASES (inline overrides to avoid virtual calls)
     // Accessors
-    void                get_rhs(State& out, const T& t, const State& q) const { rhs(out, t, q); }
+    void                get_rhs(RhsState& out, const T& t, const State& q) const { rhs(out, t, q); }
     void                get_jac(JacMat& out, const T& t, const State& q) const { jac(out, t, q); }
-    void                get_jac(JacMat& out, const T& t, const State& q, const State& h) const { jac(out, t, q, h); }
+    void                get_jac(JacMat& out, const T& t, const State& q, const RhsState& h) const { jac(out, t, q, h); }
     const T&            get_time() const { return t(); }
     const T&            get_new_time() const { return t_new(); }
     const T&            get_old_time() const { return t_old(); }
@@ -427,8 +429,8 @@ public:
     const State&        get_ics_vector() const {return vector_ics();}
     const T&            get_stepsize() const { return stepsize(); }
     int                 get_direction() const { return direction(); }
-    const RealState&    get_rtol() const { return rtol(); }
-    const RealState&    get_atol() const { return atol(); }
+    const RealRhs&    get_rtol() const { return rtol(); }
+    const RealRhs&    get_atol() const { return atol(); }
     const T&            get_min_step() const { return min_step(); }
     const T&            get_max_step() const { return max_step(); }
     size_t              get_step_count() const { return step_count(); }
@@ -547,8 +549,8 @@ protected:
     BaseSolver(OdeType ode,
         T t0,
         State q0,
-        RealState rtol,
-        RealState atol,
+        RealRhs rtol,
+        RealRhs atol,
         T min_step,
         T max_step,
         T stepsize,
@@ -573,17 +575,19 @@ protected:
         return factors_.MIN_STEP;
     }
 
-    // Scratch for the temporaries of the member functions. The array page holds the deepest
-    // nesting they reach, with one level of re-entry from an observer: advance_until holds a
-    // vector while the observer calls auto_step(), which holds another while auto_step(t, q)
-    // takes 4 more. RichSolver::show_state and BDF borrow from it too.
-    
-    worker_t<State>         scratch_0;
-    worker_t<State>         scratch_1;
-    worker_t<State>         scratch_2;
-    worker_t<RealState>     real_scratch;
-    worker_t<DualState<1>>  dual_scratch;
-    worker_t<SeedState<1>>  seed_scratch;
+    // Scratch for the temporaries of the member functions, none of which holds one while
+    // calling another that takes the same. y_scratch is a state (jac_approx's shifted point,
+    // auto_step's trial point, ShowState and interpolate_until's current state); ydot1_scratch
+    // and ydot2_scratch are rhs-states (jac_approx's evaluations, auto_step's f0 and f1,
+    // ValidateICs' rhs); real_scratch is auto_step's scale; ydot_dual_scratch and
+    // y_seed_scratch are the autodiff Jacobian's dual rhs-state and seeded state.
+
+    worker_t<State>         y_scratch;
+    worker_t<RhsState>      ydot1_scratch;
+    worker_t<RhsState>      ydot2_scratch;
+    worker_t<RealRhs>       real_scratch;
+    worker_t<DualRhs<1>>    ydot_dual_scratch;
+    worker_t<SeedState<1>>  y_seed_scratch;
 
 private:
 
@@ -626,7 +630,7 @@ private:
     OdeType         ode_;
     T               t_ics_, habs_ics_, t_old_, t_new_, t_true_, habs_new_, min_step_, max_step_;
     State           q_ics_, q_old_, q_new_;
-    RealState       rtol_, atol_;
+    RealRhs         rtol_, atol_;
     detail::StepperFactors<T> factors_;
     size_t          step_count_ = 0;
     int             direction_ = 1;

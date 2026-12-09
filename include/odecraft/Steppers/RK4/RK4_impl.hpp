@@ -8,7 +8,7 @@ namespace detail{
 
 template<typename T, typename SD, typename RhsFn>
 void rk4_step(state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T, SD>& q,
-              std::array<state_t<T, SD>, 5>& K, state_t<T, SD>& r, RhsFn&& rhs){
+              std::array<rhs_t<T, SD>, 5>& K, state_t<T, SD>& r, RhsFn&& rhs){
     using S = value_t<T, SD>;
 
     SD::for_each([&](S& r_i, const S& q_i, const S& k0_i){
@@ -33,7 +33,7 @@ void rk4_step(state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T
 
 template<typename T, typename SD>
 void rk4_interp(state_t<T, SD>& out, const T& t, const T& t1, const T& t2, const state_t<T, SD>& y1, const state_t<T, SD>& y2,
-                const state_t<T, SD>& f1, const state_t<T, SD>& f2){
+                const rhs_t<T, SD>& f1, const rhs_t<T, SD>& f2){
     assert( (t != t1 && t != t2) && "rk4_interp must only be called on the open interval");
     using S = value_t<T, SD>;
 
@@ -56,14 +56,14 @@ void rk4_interp(state_t<T, SD>& out, const T& t, const T& t1, const T& t2, const
 
 
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-RK4<T, SD, OdeType, SP, Derived>::RK4(OdeType ode, T t0, State q0, RealState rtol, RealState atol, T /*min_step*/, T /*max_step*/, T stepsize, int dir, EventList<T, State> events)
+RK4<T, SD, OdeType, SP, Derived>::RK4(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T /*min_step*/, T /*max_step*/, T stepsize, int dir, EventList<T, State> events)
     : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), 0, 0, stepsize, dir, std::move(events)),
-      r_scratch_(q0) {
+      ystage_scratch_(q0) {
     // min_step and max_step are not used in RK4
-    // the arrays of states take the shape of q0 too
-    K_.fill(q0);
+    // the stages take the shape of the rhs at q0
+    K_.fill(rhs_like<SD>(q0));
 #ifdef ODECRAFT_RK4_DENSE
-    K_scratch_.get().fill(q0);
+    K_scratch_.get().fill(K_[0]);
 #endif
 }
 
@@ -78,10 +78,10 @@ StepResult RK4<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_new, T& habs_new, S
     t_new = t + h;
     habs_new = habs;
 
-    decltype(auto) rhs_scratch = r_scratch_.get();
+    decltype(auto) r = ystage_scratch_.get(); // the stage input, a state
 
     this->rhs(K_[0], t, q);
-    detail::rk4_step<T, SD>(q_new, t, h, q, K_, rhs_scratch, [this](State& out, const T& time, const State& y){
+    detail::rk4_step<T, SD>(q_new, t, h, q, K_, r, [this](RhsState& out, const T& time, const State& y){
         this->rhs(out, time, y);
     });
 
@@ -96,14 +96,14 @@ template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename De
 auto RK4<T, SD, OdeType, SP, Derived>::local_interp_impl() const{
 #ifdef ODECRAFT_RK4_DENSE
     // a step straight from the start of the interval to t, which starts from the same derivative f1
-    return make_light_functor([](State& out, const T& t, const auto& ode, const auto& t1, const auto& y1, const auto& f1, const auto& K_scratch, const auto& r_scratch){
+    return make_light_functor([](State& out, const T& t, const auto& ode, const auto& t1, const auto& y1, const auto& f1, const auto& K_scratch, const auto& ystage_scratch){
         decltype(auto) K = K_scratch.get();
-        decltype(auto) r = r_scratch.get();
-        copy_state<SD>(K[0], f1);
-        detail::rk4_step<T, SD>(out, t1, t - t1, y1, K, r, [&ode](State& out_, const T& t_, const State& y_){
+        decltype(auto) r = ystage_scratch.get();
+        copy_state<typename SD::rhs_dtor>(K[0], f1);
+        detail::rk4_step<T, SD>(out, t1, t - t1, y1, K, r, [&ode](RhsState& out_, const T& t_, const State& y_){
             ode.Rhs(out_, t_, y_);
         });
-    }, this->ode(), this->t_old(), this->vector_old(), K_[0], K_scratch_, r_scratch_);
+    }, this->ode(), this->t_old(), this->vector_old(), K_[0], K_scratch_, ystage_scratch_);
 #else
     this->cache_interp_data();
     return make_light_functor([](State& out, const T& t, const auto& t1, const auto& t2, const auto& y1, const auto& y2, const auto& f1, const auto& f2){

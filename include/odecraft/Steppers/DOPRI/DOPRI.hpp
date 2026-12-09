@@ -51,25 +51,27 @@ using CoefTable = std::conditional_t<std::is_arithmetic_v<T>, StaticCoefTable<T,
 template<size_t... j>
 inline constexpr std::index_sequence<j...> stages{};
 
+// The stages K of a step are rhs-states, and the stage inputs r and the steps' ends are states.
+
 /// @brief r = q + h * sum_j A(i, j) * K[j], over the stages j listed.
-template<typename SD, typename State, size_t NK, typename T, typename Tab, size_t... j>
-void rk_stage(State& r, const State& q, const T& h, const std::array<State, NK>& K, const Tab& A, size_t i, std::index_sequence<j...>);
+template<typename SD, typename State, typename Rhs, size_t NK, typename T, typename Tab, size_t... j>
+void rk_stage(State& r, const State& q, const T& h, const std::array<Rhs, NK>& K, const Tab& A, size_t i, std::index_sequence<j...>);
 
 /// @brief r = q + h * sum_j b(j) * K[j], over the stages j listed.
-template<typename SD, typename State, size_t NK, typename T, typename Tab, size_t... j>
-void rk_stage(State& r, const State& q, const T& h, const std::array<State, NK>& K, const Tab& b, std::index_sequence<j...>);
+template<typename SD, typename State, typename Rhs, size_t NK, typename T, typename Tab, size_t... j>
+void rk_stage(State& r, const State& q, const T& h, const std::array<Rhs, NK>& K, const Tab& b, std::index_sequence<j...>);
 
-/// @brief out = h * sum_j D(i, j) * K[j], over the stages j listed.
-template<typename SD, typename State, size_t NK, typename T, typename Tab, size_t... j>
-void rk_dot(State& out, const T& h, const std::array<State, NK>& K, const Tab& D, size_t i, std::index_sequence<j...>);
+/// @brief out = h * sum_j D(i, j) * K[j], over the stages j listed: an rhs-state, like the stages.
+template<typename SD, typename Rhs, size_t NK, typename T, typename Tab, size_t... j>
+void rk_dot(Rhs& out, const T& h, const std::array<Rhs, NK>& K, const Tab& D, size_t i, std::index_sequence<j...>);
 
 /// @brief Dense-output coefficients from the stage derivatives K of a step: K[0] at its start,
 /// K[NS] at its end. coef_mat[j] = sum_k P(k, j) * K[k], over the stages k listed (those whose
-/// row of P is not zero), added in the order listed.
+/// row of P is not zero), added in the order listed. They are rhs-states, like the stages.
 template<typename T, typename SD, size_t NS, size_t ORD, size_t... k>
 void rk_interp_matrix(
-    std::array<state_t<T, SD>, ORD>& coef_mat, // mat[i][j] = j-th elem of i-th state
-    const std::array<state_t<T, SD>, NS+1>& K,
+    std::array<rhs_t<T, SD>, ORD>& coef_mat, // mat[i][j] = j-th elem of i-th rhs-state
+    const std::array<rhs_t<T, SD>, NS+1>& K,
     const ndspan::CArray2D<T, NS+1, ORD>& P,
     std::index_sequence<k...>);
 

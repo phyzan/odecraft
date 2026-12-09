@@ -332,8 +332,9 @@ private:
 template<typename T, typename SD>
 void lin_interp(state_t<T, SD>& result, const T& t, const T& t1, const T& t2, const state_t<T, SD>& y1, const state_t<T, SD>& y2);
 
+// y1 + h * sum_j coef_mat[j] x^(j+1), x = (t - t1)/h: the coefficients are rhs-states
 template<typename T, typename SD>
-void coef_mat_interp(state_t<T, SD>& result, const T& t, const T& t1, const T& t2, const state_t<T, SD>& y1, const state_t<T, SD>& y2, const state_t<T, SD>* coef_mat, size_t order);
+void coef_mat_interp(state_t<T, SD>& result, const T& t, const T& t1, const T& t2, const state_t<T, SD>& y1, const state_t<T, SD>& y2, const rhs_t<T, SD>* coef_mat, size_t order);
 
 template<typename T, typename SD>
 using InterpObj = pbox::owner<Interpolator<T, SD>>;

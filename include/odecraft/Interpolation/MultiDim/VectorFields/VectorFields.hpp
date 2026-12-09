@@ -8,7 +8,8 @@
 
 namespace ode::interp {
 
-// The state of a streamline: one axis, of size NDIM, or a runtime size if NDIM = 0
+// The System Descriptor of a streamline: its state, and its rhs, the field there, are both one
+// axis, of size NDIM, or a runtime size if NDIM = 0
 template<size_t NDIM>
 using FieldSD = ::ode::contracts::TensorDescriptor<ndspan::Layout::C, NDIM>;
 

@@ -1,6 +1,6 @@
-// The state descriptor contracts: what VectorDescriptor, TensorDescriptor and their Jacobian
-// descriptor do on their own, and that the solvers work with all of them, and with a descriptor
-// seen through the StateDescriptor contract template.
+// The descriptor contracts: what VectorDescriptor, TensorDescriptor and their Jacobian descriptor
+// do on their own, and that the solvers work with all of them, and with a descriptor seen through
+// the SystemDescriptor contract template.
 
 #include "../support/odecraft_test.hpp" // IWYU pragma: keep
 
@@ -21,6 +21,7 @@ TEMPLATE_TEST_CASE("State descriptors visit check and print their states", "[con
 
     for_each_type<StateKinds<3>>([]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
+            using ST = typename SD::state_dtor;
             auto a = make_state<SD, T>({1, 2, 3});
             const auto b = make_state<SD, T>({10, 20, 30});
 
@@ -28,16 +29,21 @@ TEMPLATE_TEST_CASE("State descriptors visit check and print their states", "[con
             SD::for_each([](T& a_i, const T& b_i){ a_i += b_i; }, a, b);
             CHECK(same_state<SD>(a, make_state<SD, T>({11, 22, 33})));
 
-            CHECK(SD::all_true([](const T& x){ return x > 10; }, a));
-            CHECK_FALSE(SD::all_true([](const T& x){ return x > 11; }, a));
+            CHECK(ST::all_true([](const T& x){ return x > 10; }, a));
+            CHECK_FALSE(ST::all_true([](const T& x){ return x > 11; }, a));
             CHECK(to_double(SD::template norm_sqr<T>(T(-3))) == 9);
 
             state_t<T, SD> resized{};
-            SD::resize_like(resized, a);
+            ST::resize_like(resized, a);
             CHECK(resized.size() == 3);
 
+            // and the rhs at a state takes its shape from it
+            rhs_t<T, SD> f{};
+            SD::resize_like(f, a);
+            CHECK(f.size() == 3);
+
             std::ostringstream out;
-            SD::console(out, a);
+            ST::console(out, a);
             CHECK(out.str() == "11 22 33");
         }
     });
@@ -77,22 +83,23 @@ TEMPLATE_TEST_CASE("The Jacobian descriptor solves and multiplies with its matri
     using T = TestType;
     const double tol = 100 * epsilon<T>();
 
-    for_each_type<StateKinds<3>>([&]<typename SD>(){
+    // The matrices act on rhs-states, and are shaped by the state they are taken at
+    for_each_type<AllKinds<3>>([&]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
             using JD = typename SD::JD;
-            const auto x_exact = make_state<SD, T>({1, -2, 3});
-            auto A = make_jacmat<SD, T>(x_exact);
+            const auto x_exact = make_rhs<SD, T>({1, -2, 3});
+            auto A = make_jacmat<SD, T>(make_state<SD, T>({0, 0, 0}));
             fill_pivoting_matrix<SD, T>(A);
             // b = A * x_exact = (-1, 2, 0)
-            const auto b = make_state<SD, T>({-1, 2, 0});
+            const auto b = make_rhs<SD, T>({-1, 2, 0});
 
             SECTION("dot and dot_add multiply with the matrix"){
-                auto out = make_state<SD, T>({0, 0, 0});
+                auto out = make_rhs<SD, T>({0, 0, 0});
                 JD::linalg::dot(out, A, x_exact);
                 CHECK_THAT(max_error<SD>(out, b), IsAtMost(tol));
 
                 JD::linalg::dot_add(out, T(2), A, x_exact);
-                CHECK_THAT(max_error<SD>(out, make_state<SD, T>({-3, 6, 0})), IsAtMost(tol));
+                CHECK_THAT(max_error<SD>(out, make_rhs<SD, T>({-3, 6, 0})), IsAtMost(tol));
             }
             SECTION("identity_minus forms I - c*J, in place too"){
                 auto M = A;
@@ -118,7 +125,7 @@ TEMPLATE_TEST_CASE("The Jacobian descriptor solves and multiplies with its matri
                 auto LU = A;
                 REQUIRE(JD::linalg::lu_factor(LU, piv));
 
-                auto x = make_state<SD, T>({0, 0, 0});
+                auto x = make_rhs<SD, T>({0, 0, 0});
                 JD::linalg::lu_solve(x, LU, piv, b);
                 CHECK_THAT(max_error<SD>(x, x_exact), IsAtMost(tol));
 
@@ -232,15 +239,51 @@ TEMPLATE_TEST_CASE("Steppers integrate multi-dimensional states of any layout", 
 
 TEMPLATE_TEST_CASE("A descriptor seen through the contract template drives every stepper", "[contracts][steppers]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
-    // ode::StateDescriptor forwards every requirement of the contract to the descriptor it wraps
-    using SD = ode::StateDescriptor<StaticSize<2>>;
+    // ode::SystemDescriptor forwards every requirement of the contract to the descriptor it wraps,
+    // and its state_dtor and rhs_dtor through ode::StateDescriptor
+    using SD = ode::SystemDescriptor<StaticSize<2>>;
     STATIC_REQUIRE(std::is_same_v<state_t<T, SD>, std::array<T, 2>>);
+    STATIC_REQUIRE(std::is_same_v<rhs_t<T, SD>, std::array<T, 2>>);
 
     for_each_type<AllSteppers>([]<typename Stepper>(){
         DYNAMIC_SECTION(Stepper::name){
             auto solver = make_solver<Stepper, SD, SolverPolicy::Static>(Oscillator{}, T(0), Oscillator::at<SD>(T(0)));
             REQUIRE(solver.advance_until(T(3)));
             CHECK_THAT(max_error<SD>(current_state(solver), Oscillator::at<SD>(T(3))), IsAtMost(settings<Stepper, T>().error));
+        }
+    });
+}
+
+TEMPLATE_TEST_CASE("States and rhs-states of distinct types drive every stepper", "[contracts][steppers]", ODECRAFT_TEST_SCALARS){
+    using T = TestType;
+    for_each_type<SplitKinds<2>>([]<typename SD>(){
+        using State = state_t<T, SD>;
+        // Neither converts into the other, so this compiles only if no solver takes one for the other
+        STATIC_REQUIRE_FALSE(std::is_convertible_v<State, rhs_t<T, SD>>);
+        STATIC_REQUIRE_FALSE(std::is_convertible_v<rhs_t<T, SD>, State>);
+
+        DYNAMIC_SECTION(kind_name<SD>){
+            for_each_type<AllSteppers>([]<typename Stepper>(){
+                DYNAMIC_SECTION(Stepper::name){
+                    // The state doubles at t = 2, by the mask of an event, which maps a state to a state
+                    const auto doubling = [](State& out, const T& /*t*/, const State& q){
+                        SD::state_dtor::for_each([](T& out_i, const T& q_i){ out_i = 2*q_i; }, out, q);
+                    };
+                    auto solver = make_solver<Stepper, SD>(Oscillator{}, T(0), Oscillator::at<SD>(T(0)), 1,
+                        ode::make_event_list<T, State>(ode::make_periodic_event<T, State>("double", T(2), doubling)));
+                    const auto dense = solver.interpolate_until(T(3));
+                    State doubled = Oscillator::at<SD>(T(3));
+                    doubling(doubled, T(3), Oscillator::at<SD>(T(3)));
+
+                    const double bound = 2 * settings<Stepper, T>().error;
+                    CHECK_THAT(max_error<SD>(current_state(solver), doubled), IsAtMost(bound));
+                    State q = solver.vector_new();
+                    dense->call(q, T(1));
+                    CHECK_THAT(max_error<SD>(q, Oscillator::at<SD>(T(1))), IsAtMost(bound));
+                    dense->call(q, T(3));
+                    CHECK_THAT(max_error<SD>(q, doubled), IsAtMost(bound));
+                }
+            });
         }
     });
 }

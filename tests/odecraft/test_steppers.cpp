@@ -79,7 +79,7 @@ TEMPLATE_TEST_CASE("Fixed-step steppers converge at their order", "[steppers][co
 template<typename Stepper, typename T>
 Magnitude adaptive_error(double tol){
     using SD = StaticSize<2>;
-    const auto tols = make_state<SD, T>({T(tol), T(tol)});
+    const auto tols = make_rhs<SD, T>({T(tol), T(tol)});
     auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), Oscillator::at<SD>(T(0)), tols, tols);
     Magnitude err{0};
     REQUIRE(solver.advance_until(T(5), [&err](const T& t, const auto& q, const T*){
@@ -158,7 +158,7 @@ struct StiffDecayWithJac : PlainStiffDecay<T, SD> {
 template<typename OdeType, typename T>
 void check_bdf_on_stiff_problem(ode::JacPolicy expected_policy, size_t max_steps){
     using SD = StaticSize<1>;
-    const auto tols = make_state<SD, T>({T(1e-6)});
+    const auto tols = make_rhs<SD, T>({T(1e-6)});
     auto bdf = ode::getSolver<SD, SolverPolicy::Static>(tags::BDF{}, OdeType{}, T(0), make_state<SD, T>({1}), tols, tols);
     CHECK(decltype(bdf)::JP == expected_policy);
 
@@ -171,7 +171,7 @@ void check_bdf_on_stiff_problem(ode::JacPolicy expected_policy, size_t max_steps
 TEMPLATE_TEST_CASE("BDF solves a stiff problem in far fewer steps than an explicit stepper", "[steppers][bdf][stiff]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     using SD = StaticSize<1>;
-    const auto tols = make_state<SD, T>({T(1e-6)});
+    const auto tols = make_rhs<SD, T>({T(1e-6)});
 
     // Stability alone holds RK45 to |h| < 3.3/|lambda| there, whatever the tolerance
     auto rk45 = ode::getSolver<SD, SolverPolicy::Static>(tags::RK45{}, StiffDecay{}, T(0), make_state<SD, T>({1}), tols, tols);

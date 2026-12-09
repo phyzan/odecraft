@@ -1,6 +1,7 @@
 #pragma once
 
 #include <odecraft/Core/RichSolver/RichBase.hpp>
+#include <cassert>
 
 namespace ode{
 
@@ -35,9 +36,27 @@ using BDFMatrix = ndspan::FArray2D<T, BDF_MAX_ORDER+1, BDF_MAX_ORDER+1>;
 template<typename T>
 void compute_R(BDFMatrix<T>& R, size_t order, const T& factor);
 
+/// @brief The backward differences of the solution: y, the solution itself (D[0] in the
+/// literature), a state, and D[k] for k >= 1, its k-th backward difference, an rhs-state.
+template<typename State, typename Rhs>
+struct BDFDifferences{
+    State y;
+    std::array<Rhs, BDF_MAX_ORDER+2> diffs; // D[1], ..., D[BDF_MAX_ORDER+2]
+
+    Rhs& operator[](size_t k){
+        assert(k > 0 && "D[0] is the solution, y");
+        return diffs[k-1];
+    }
+
+    const Rhs& operator[](size_t k) const{
+        assert(k > 0 && "D[0] is the solution, y");
+        return diffs[k-1];
+    }
+};
+
 /// @brief The solution at t, out of the backward differences D at t2 of order `order`, for steps h.
 template<typename T, typename SD>
-void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, const std::array<state_t<T, SD>, BDF_MAX_ORDER+3>& D, size_t order);
+void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, const BDFDifferences<state_t<T, SD>, rhs_t<T, SD>>& D, size_t order);
 
 } // namespace ode::detail
 
@@ -52,14 +71,15 @@ class BDF : public detail::BaseDispatcher<GetDerived<BDF<T, SD, OdeType, SP, Der
 
 public:
     using State = state_t<T, SD>;
-    using RealState = real_state_t<T, SD>;
+    using RhsState = rhs_t<T, SD>;
+    using RealRhs = real_rhs_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
 
     static constexpr int ERR_EST_ORDER = 1;
     static constexpr bool IS_IMPLICIT = true;
     static constexpr size_t NEWTON_MAXITER = 4;
 
-    BDF(OdeType ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    BDF(OdeType ode, T t0, State q0, RealRhs rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
 
     DEFAULT_RULE_OF_FOUR(BDF)
 
@@ -74,18 +94,18 @@ protected:
 
 private:
 
-    // The backward differences of the solution: D[k] is the k-th
-    using Differences = std::array<State, BDF_MAX_ORDER+3>;
+    // The solution, and its backward differences: D[k] is the k-th
+    using Differences = detail::BDFDifferences<State, RhsState>;
 
     void    reset_impl_alone();
 
-    detail::NewtConv solve_bdf_system(State& y, const State& y_pred, State& d, State& work, const T& t_new, const T& c, const State& psi, const RealState& scale);
+    detail::NewtConv solve_bdf_system(State& y, const State& y_pred, RhsState& d, RhsState& work, const T& t_new, const T& c, const RhsState& psi, const RealRhs& scale);
 
     void    change_D(const T& factor);
 
     void    set_prediction(State& y) const;
 
-    void    set_psi(State& psi) const;
+    void    set_psi(RhsState& psi) const;
 
     JacMat                      J_;
     JacMat                      A_;   // I - c*J, then its LU factors
@@ -100,12 +120,13 @@ private:
     size_t                      U_order_ = 0; // the order U_ was computed for, 0 for none
     bool                        valid_LU_ = false;
 
-    // the predicted solution, psi, the accumulated correction and a working state of a step, and its error scale
+    // the predicted solution of a step, a state, then psi, the accumulated correction and a working
+    // rhs-state, and its error scale
     worker_t<State>             ypred_scratch_;
-    worker_t<State>             psi_scratch_;
-    worker_t<State>             d_scratch_;
-    worker_t<State>             work_scratch_;
-    worker_t<RealState>         scale_scratch_;
+    worker_t<RhsState>          psi_scratch_;
+    worker_t<RhsState>          d_scratch_;
+    worker_t<RhsState>          ydot_scratch_;
+    worker_t<RealRhs>         scale_scratch_;
 
     // the Jacobian at the initial conditions that ValidateICs checks
     worker_t<JacMat>            jac_scratch_;
