@@ -120,6 +120,34 @@ TEMPLATE_TEST_CASE("Integrations continue where the last one ended", "[ode-drive
     CHECK(driver.event_data("tick").size() == 6);
 }
 
+TEMPLATE_TEST_CASE("A driver takes over a running solver and goes on from where it is", "[ode-driver]", ODECRAFT_TEST_SCALARS){
+    using T = TestType;
+    using SD = StaticSize<2>;
+    const Settings<T> s = settings<tags::RK45, T>();
+    const auto q0 = Oscillator::at<SD>(T(0));
+    auto solver = ode::make_solver<ode::UtilPolicy::RichVirtual, SD>(tags::RK45{}, Oscillator{}, T(0), q0,
+        uniform_like<SD, T>(q0, s.rtol), uniform_rhs_like<SD, T>(q0, s.atol), T(0), T(0), s.stepsize, 1, zero_and_tick<SD, T>());
+    REQUIRE(solver->do_advance_until(T(2.5)));
+
+    Driver<SD, T> driver(std::move(solver));
+    // The record starts where the solver is
+    REQUIRE(driver.n_points() == 1);
+    CHECK(driver.t().front() == T(2.5));
+    CHECK_THAT(max_error<SD>(driver.q().front(), Oscillator::at<SD>(T(2.5))), IsAtMost(s.error));
+
+    ode::OdeResult<T, SD> result;
+    REQUIRE(driver.integrate_until(&result, T(5)));
+    check_on_trajectory(result, s.error);
+    // with the events from there on: the zero at 3pi/2, and the ticks after 2.5
+    CHECK(driver.event_data("zero").size() == 1);
+    CHECK(driver.event_data("tick").t == std::vector<T>{T(3), T(4), T(5)});
+
+    // reset goes back to the solver's own initial conditions, before the driver's first point
+    driver.reset();
+    CHECK(driver.t().front() == T(0));
+    CHECK(driver.n_points() == 1);
+}
+
 TEMPLATE_TEST_CASE("t_eval stores the solution at the requested times only", "[ode-driver][t-eval]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     for_each_type<StateKinds<2>>([]<typename SD>(){

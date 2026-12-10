@@ -90,7 +90,8 @@ struct VarSD{
         return SD::norm_sqr(value);
     }
 
-    // main through SD's mixed loop, then variation (rhs-states of SD) through rhs_dtor
+    // The mains through SD's mixed loop, then the variations, rhs-states of SD in states and
+    // rhs-states alike, through SD's rhs_dtor: f takes the elements in the same order for both
     template<typename F, typename SP, typename RP, typename... Q, typename... R>
     static void mixed_for_each(F&& f, SP&& state_proto, RP&& rhs_proto, std::tuple<Q...> states, std::tuple<R...> rhs_states){
         std::apply([&](auto&&... q){

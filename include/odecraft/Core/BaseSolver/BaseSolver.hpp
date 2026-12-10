@@ -219,19 +219,20 @@ public:
     void                 jac(JacMat& out, const T& t, const State& q, const RhsState& dq) const noexcept(!detail::rhs_may_throw);
 
     /**
-     * @brief Approximate the Jacobian using central finite differences.
-     * @param[out] out  Output Jacobian matrix in column-major order (size Nsys x Nsys).
+     * @brief Approximate the Jacobian using central finite differences, with the steps that
+     *  fill_findiff_steps makes from the absolute tolerance: sqrt(EPS) * max(atol_i, |q_i|).
+     * @param[out] out  The Jacobian, J(i, j) = df_i/dq_j.
      * @param[in]  t    Integration parameter.
      * @param[in]  q    State vector
     */
     void                 jac_approx(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw);
 
     /**
-     * @brief Approximate the Jacobian using central finite differences.
-     * @param[out] out  Output Jacobian matrix in column-major order (size Nsys x Nsys).
+     * @brief Approximate the Jacobian using central finite differences, with the steps given.
+     * @param[out] out  The Jacobian, J(i, j) = df_i/dq_j.
      * @param[in]  t    Integration parameter.
      * @param[in]  q    State vector
-     * @param[in] dq    The step along each element of the state for the finite differences, a displacement (rhs-state)
+     * @param[in]  dq   The step along each element of the state for the finite differences, a displacement (rhs-state)
     */
     void                 jac_approx(JacMat& out, const T& t, const State& q, const RhsState& dq) const noexcept(!detail::rhs_may_throw);
 
@@ -580,12 +581,14 @@ protected:
     // calling another that takes the same. y_scratch is a state (jac_approx's shifted point,
     // auto_step's trial point, ShowState and interpolate_until's current state); ydot1_scratch
     // and ydot2_scratch are rhs-states (jac_approx's evaluations, auto_step's f0 and f1,
-    // ValidateICs' rhs); real_scratch is auto_step's scale; ydot_dual_scratch and
+    // ValidateICs' rhs), and so is ydot3_scratch (jac_approx's steps, when it makes them from
+    // atol); real_scratch is auto_step's scale; ydot_dual_scratch and
     // y_seed_scratch are the autodiff Jacobian's dual rhs-state and seeded state.
 
     worker_t<State>         y_scratch;
     worker_t<RhsState>      ydot1_scratch;
     worker_t<RhsState>      ydot2_scratch;
+    worker_t<RhsState>      ydot3_scratch;
     worker_t<RealRhs>       real_scratch;
     worker_t<DualRhs<1>>    ydot_dual_scratch;
     worker_t<SeedState<1>>  y_seed_scratch;

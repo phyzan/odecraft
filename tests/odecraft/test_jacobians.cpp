@@ -5,6 +5,8 @@
 #include "../support/odecraft_test.hpp" // IWYU pragma: keep
 
 #include <cmath>
+#include <initializer_list>
+#include <limits>
 
 namespace odetest {
 namespace {
@@ -139,13 +141,14 @@ TEMPLATE_TEST_CASE("The free finite-difference functions difference any function
     using T = TestType;
     for_each_type<AllKinds<2>>([]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
+            const T t = sample_time<T>();
             const auto q = sample_point<SD, T>();
-            const auto f = [](rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& x){ Nonlinear::Rhs(out, t, x); };
+            const auto f = [&t](rhs_t<T, SD>& out, const state_t<T, SD>& x){ Nonlinear::Rhs(out, t, x); };
             auto y = q;
             auto ydot1 = ode::rhs_like<SD>(q), ydot2 = ydot1;
             auto J = make_jacmat<SD, T>(q);
 
-            ode::jac_approx_explicit<T, SD>(f, J, y, ydot1, ydot2, sample_time<T>(), q, uniform_rhs_like<SD, T>(q, T(1e-3)));
+            ode::jac_approx<T, SD>(f, J, y, ydot1, ydot2, q, uniform_rhs_like<SD, T>(q, T(1e-3)));
             CHECK_THAT(max_matrix_error(J, exact_jacobian<SD, T>(), 2), IsAtMost(std::is_same_v<T, float> ? 1e-2 : 1e-6));
             CHECK(same_state<SD>(y, q));   // the point it differences around is restored
         }
@@ -200,17 +203,31 @@ TEMPLATE_TEST_CASE("Without a Jacobian or autodiff the system is differenced wit
     });
 }
 
-TEMPLATE_TEST_CASE("The free autostep difference function follows the tolerances it is given", "[jacobian][findiff]", ODECRAFT_TEST_SCALARS){
+TEMPLATE_TEST_CASE("The free step function follows the tolerance it is given", "[jacobian][findiff]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     for_each_type<AllKinds<2>>([]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
-            const auto q = sample_point<SD, T>();
-            const auto f = [](rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& x){ Nonlinear::Rhs(out, t, x); };
+            const T t = sample_time<T>();
+            const auto q = sample_point<SD, T>(); // (0.7, -0.4)
+            const T eps_sqrt = sqrt(std::numeric_limits<T>::epsilon());
+            const auto steps_with = [&q](std::initializer_list<T> ftol){
+                auto dq = ode::rhs_like<SD>(q);
+                ode::fill_findiff_steps<T, SD>(dq, q, make_rhs<SD, T>(ftol));
+                return dq;
+            };
+
+            // sqrt(epsilon) * max(ftol_i, |q_i|): |q_i| above ftol_i, and ftol_i above |q_i|
+            const T dq_0 = eps_sqrt*T(0.7), dq_1 = eps_sqrt*T(0.4), dq_1_ftol = eps_sqrt*T(10);
+            const auto dq = steps_with({T(1e-8), T(1e-8)});
+            CHECK_THAT(max_error<SD>(dq, make_rhs<SD, T>({dq_0, dq_1})), IsAtMost(epsilon<T>()));
+            CHECK_THAT(max_error<SD>(steps_with({T(1e-8), T(10)}), make_rhs<SD, T>({dq_0, dq_1_ftol})), IsAtMost(epsilon<T>()));
+
+            // and jac_approx with them differences to the accuracy those steps allow
+            const auto f = [&t](rhs_t<T, SD>& out, const state_t<T, SD>& x){ Nonlinear::Rhs(out, t, x); };
             auto y = q;
             auto ydot1 = ode::rhs_like<SD>(q), ydot2 = ydot1;
             auto J = make_jacmat<SD, T>(q);
-
-            ode::jac_approx_autostep<T, SD>(f, J, y, ydot1, ydot2, sample_time<T>(), q, uniform_rhs_like<SD, T>(q, T(1e-8)));
+            ode::jac_approx<T, SD>(f, J, y, ydot1, ydot2, q, dq);
             CHECK_THAT(max_matrix_error(J, exact_jacobian<SD, T>(), 2), IsAtMost(difference_accuracy<T>()));
             CHECK(same_state<SD>(y, q));
         }

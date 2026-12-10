@@ -477,8 +477,9 @@ void copy_state(typename ST::template state_type<U>& dst, const typename ST::tem
 }
 
 /**
- * @brief f(x_i..., z_i...) for each element i of the states x and rhs-states z, e.g.
- * mixed_for_each<SD>(f, std::forward_as_tuple(y, q), std::forward_as_tuple(f)).
+ * @brief f(x_i..., z_i...) for each element i of the states x... and then the rhs-states z..., at
+ *  least one of each, through SD::mixed_for_each with the first of each as its prototypes. E.g.
+ *  y_new = y + h*k is mixed_for_each<SD>(g, std::forward_as_tuple(y_new, y), std::forward_as_tuple(k)).
  */
 template<typename SD, typename F, typename... X, typename... Z>
 void mixed_for_each(F&& f, std::tuple<X...> states, std::tuple<Z...> rhs_states){

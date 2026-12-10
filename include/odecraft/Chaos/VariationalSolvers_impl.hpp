@@ -2,6 +2,7 @@
 
 #include "VariationalSolvers.hpp"
 #include "VariationalSolvers_mem_impl.hpp" // IWYU pragma: keep
+#include "odecraft/Toolkit/FinDiff.hpp"
 
 
 namespace ode::chaos{
@@ -226,12 +227,11 @@ void VariationalOdeSys<T, SD, OdeType>::jacmat_findiffs(MainJacMat& mat, const T
     decltype(auto) y = y_scratch_.get();
     decltype(auto) ydot1 = ydot1_scratch_.get();
     decltype(auto) ydot2 = ydot2_scratch_.get();
-    jac_approx_autostep<T, SD>(
-        [this](MainRhsState& out_, const T& t_, const MainState& q_){
-            this->ode_.Rhs(out_, t_, q_);
-        },
-        mat, y, ydot1, ydot2, t, q, atol_
-    );
+    decltype(auto) dq = col_scratch_.get(); // the steps, which follow atol
+    fill_findiff_steps<T, SD>(dq, q, atol_);
+    jac_approx<T, SD>([this, &t](MainRhsState& out_, const MainState& q_){
+        this->ode_.Rhs(out_, t, q_);
+    }, mat, y, ydot1, ydot2, q, dq);
 }
 
 template<typename T, typename SD, typename OdeType>

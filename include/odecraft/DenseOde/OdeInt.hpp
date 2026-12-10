@@ -55,7 +55,13 @@ public:
     template<typename Stepper, hasRhsFunc<T, State, RhsState> OdeType>
     ODE(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
 
-    ODE(BoxedSolver<T, SD, UtilPolicy::RichVirtual> stepper);
+    /**
+     * @brief A driver of a solver made elsewhere, which it takes over. The solver may already be
+     *  running: the driver records from where it is, and integrates on from there.
+     * @note reset() takes the solver back to its own initial conditions, from before the first
+     *  point the driver recorded. An event the solver is at when taken over is not recorded.
+     */
+    explicit ODE(BoxedSolver<T, SD, UtilPolicy::RichVirtual> stepper);
 
     ODE(const ODE&) = default;
     ODE(ODE&&) noexcept = default;

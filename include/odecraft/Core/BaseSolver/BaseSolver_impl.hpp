@@ -63,25 +63,22 @@ void BaseSolver<Derived, T, SD, OdeType, SP>::jac(JacMat& out, const T& t, const
 
 template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
 void BaseSolver<Derived, T, SD, OdeType, SP>::jac_approx(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw){
+    // The steps follow atol, and are a displacement: an rhs-state
+    decltype(auto) dq = ydot3_scratch.get();
+    fill_findiff_steps<T, SD>(dq, q, this->atol());
+    this->jac_approx(out, t, q, dq);
+}
+
+template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeType, SP>::jac_approx(JacMat& out, const T& t, const State& q, const RhsState& dq) const noexcept(!detail::rhs_may_throw){
     // jac_approx works on the shifted point, a state, and the two evaluations around it, rhs-states
     decltype(auto) y = y_scratch.get();
     decltype(auto) ydot1 = ydot1_scratch.get();
     decltype(auto) ydot2 = ydot2_scratch.get();
 
-    ode::jac_approx_autostep<T, SD>([this](RhsState& out_, const T& t_, const State& q_){
-        this->rhs(out_, t_, q_);
-    }, out, y, ydot1, ydot2, t, q, this->atol());
-}
-
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::jac_approx(JacMat& out, const T& t, const State& q, const RhsState& dq) const noexcept(!detail::rhs_may_throw){
-    decltype(auto) y = y_scratch.get();
-    decltype(auto) ydot1 = ydot1_scratch.get();
-    decltype(auto) ydot2 = ydot2_scratch.get();
-
-    ode::jac_approx_explicit<T, SD>([this](RhsState& out_, const T& t_, const State& q_){
-        this->rhs(out_, t_, q_);
-    }, out, y, ydot1, ydot2, t, q, dq);
+    ::ode::jac_approx<T, SD>([this, &t](RhsState& out_, const State& q_){
+        this->rhs(out_, t, q_);
+    }, out, y, ydot1, ydot2, q, dq);
 }
 
 // PUBLIC ACCESSORS
@@ -481,7 +478,7 @@ void BaseSolver<Derived, T, SD, OdeType, SP>::cerr(const std::string& message) c
 
 template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
 BaseSolver<Derived, T, SD, OdeType, SP>::BaseSolver(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events) :
-    y_scratch(q0), ydot1_scratch(rhs_like<SD>(q0)), ydot2_scratch(rhs_like<SD>(q0)), real_scratch(atol),
+    y_scratch(q0), ydot1_scratch(rhs_like<SD>(q0)), ydot2_scratch(rhs_like<SD>(q0)), ydot3_scratch(rhs_like<SD>(q0)), real_scratch(atol),
     ode_(std::move(ode)),
     t_ics_(t0), habs_ics_(0), t_old_(t0), t_new_(t0), t_true_(t0), habs_new_(0),
     min_step_(min_step), max_step_(max_step == 0 ? inf<T>() : max_step),

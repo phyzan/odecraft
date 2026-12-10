@@ -1,31 +1,27 @@
 #pragma once
 
 #include "Tools.hpp"
+#include <limits>
 #include <tuple>
 
 
 namespace ode{
 
-namespace detail{
-
 /**
- * @brief Approximates the Jacobian matrix using central finite differences.
- *  Performs (2 x n) function evaluations in the process, where n is the size of the state vector.
- * 
- * @tparam T The type of the elements.
+ * @brief Approximates the Jacobian, J(i, j) = df_i/dq_j, by central differences: column j is
+ *  (f(q + dq_j e_j) - f(q - dq_j e_j)) / (2 dq_j). Makes 2n calls of func, for a state of n elements.
+ *
+ * @tparam T The real type of the solver.
  * @tparam SD The System Descriptor.
- * @tparam Callable The type of the callable object representing the function.
- * @param f The callable object representing the function.
- * @param out The Jacobian, written one column at a time with SD::JD::for_each_column
- * @param y Scratch state, for the shifted point
- * @param ydot1, ydot2 Scratch rhs-states, for the evaluations around it
- * @param t The current time.
- * @param q The current state vector (size n).
- * @param args What step_elem makes the step along each element of the state from: a real
- *  rhs-state (a tolerance) or an rhs-state (the steps themselves)
+ * @param func func(out, y): the rhs at the state y into out, an rhs-state. Fixes the time itself.
+ * @param out The Jacobian, written one column at a time with SD::JD::for_each_column.
+ * @param y Scratch state, for the shifted point. It holds q again on return.
+ * @param ydot1, ydot2 Scratch rhs-states, for the evaluations around it.
+ * @param q The state to difference around.
+ * @param dq The step along each element of q, a displacement (e.g. from fill_findiff_steps).
  */
-template<typename T, typename SD, typename Args, typename Callable, typename StepCaller>
-constexpr void jac_approx_impl(Callable&& func, StepCaller&& step_elem, jacmat_t<T, SD>& out, state_t<T, SD>& y, rhs_t<T, SD>& ydot1, rhs_t<T, SD>& ydot2, const T& t, const state_t<T, SD>& q, const Args& args){
+template<typename T, typename SD, typename Callable>
+constexpr void jac_approx(Callable&& func, jacmat_t<T, SD>& out, state_t<T, SD>& y, rhs_t<T, SD>& ydot1, rhs_t<T, SD>& ydot2, const state_t<T, SD>& q, const rhs_t<T, SD>& dq){
 
     using S = value_t<T, SD>;
 
@@ -34,55 +30,42 @@ constexpr void jac_approx_impl(Callable&& func, StepCaller&& step_elem, jacmat_t
     // Column j of the Jacobian, by central differences around q_j, into ydot2
     SD::JD::for_each_column([](S& J_ij, const S& df_i){
         J_ij = df_i;
-    }, [&](S& yj, const S& qj, const auto& arg){
+    }, [&](S& yj, const S& qj, const S& dqj){
 
-        const S vj = step_elem(arg, abs(qj));
+        yj = qj - dqj;
+        func(ydot1, y);
 
-        yj = qj - vj; //vj could be T or Scalar. The operation should work regardless
-        func(ydot1, t, y);
-
-        yj = qj + vj;
-        func(ydot2, t, y);
+        yj = qj + dqj;
+        func(ydot2, y);
 
         yj = qj; // restore it for the next column
 
-        auto two_h = 2 * vj;
+        auto two_h = 2 * dqj;
         SD::rhs_dtor::for_each([&two_h](S& ydot2_i, const S& ydot1_i){
             ydot2_i = (ydot2_i - ydot1_i) / two_h;
         }, ydot2, ydot1);
         return std::tie(ydot2);
-    }, std::tie(out), y, q, args);
+    }, std::tie(out), y, q, dq);
 }
 
-} // namespace ode::detail
 
-
-
-template<typename T, typename SD, typename Callable>
-constexpr void jac_approx_autostep(Callable&& func, jacmat_t<T, SD>& out, state_t<T, SD>& y, rhs_t<T, SD>& ydot1, rhs_t<T, SD>& ydot2, const T& t, const state_t<T, SD>& q, const real_rhs_t<T, SD>& ftol){
-
+/**
+ * @brief The steps of jac_approx around q that follow a tolerance: dq_i = sqrt(EPS) * max(ftol_i, |q_i|).
+ *  Each element moves by sqrt(EPS) of its size, the step that balances truncation and roundoff,
+ *  and an element below ftol_i, which counts as zero, by sqrt(EPS) of ftol_i.
+ *
+ * @param dq The steps, an rhs-state of the shape of the rhs at q.
+ * @param q The state to difference around.
+ * @param ftol The size below which an element counts as zero, e.g. the absolute tolerance.
+ */
+template<typename T, typename SD>
+void fill_findiff_steps(rhs_t<T, SD>& dq, const state_t<T, SD>& q, const real_rhs_t<T, SD>& ftol){
+    // Not static: the epsilon of a multiprecision T follows its current precision
     const T EPS_SQRT = sqrt(std::numeric_limits<T>::epsilon());
 
-    detail::jac_approx_impl<T, SD>(
-        std::forward<Callable>(func),
-        [&](const T& ftol_i, const T& abs_qi){
-            return EPS_SQRT * max_ref(ftol_i, abs_qi);
-        },
-        out, y, ydot1, ydot2, t, q, ftol
-    );
+    mixed_for_each<SD>([&](const value_t<T, SD>& q_i, value_t<T, SD>& dq_i, const T& ftol_i){
+        dq_i = EPS_SQRT * max_ref(ftol_i, T(abs(q_i)));
+    }, std::forward_as_tuple(q), std::forward_as_tuple(dq, ftol));
 }
 
-// delta_q holds the step along each element of the state, a displacement
-template<typename T, typename SD, typename Callable>
-constexpr void jac_approx_explicit(Callable&& func, jacmat_t<T, SD>& out, state_t<T, SD>& y, rhs_t<T, SD>& ydot1, rhs_t<T, SD>& ydot2, const T& t, const state_t<T, SD>& q, const rhs_t<T, SD>& delta_q){
-
-    detail::jac_approx_impl<T, SD>(
-        std::forward<Callable>(func),
-        [&](const value_t<T, SD>& dq_i, const T& /*abs_qi*/){
-            return dq_i;
-        },
-        out, y, ydot1, ydot2, t, q, delta_q
-    );
-}
-
-}; // namespace ode
+} // namespace ode

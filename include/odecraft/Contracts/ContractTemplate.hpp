@@ -94,8 +94,11 @@ struct SystemDescriptor{
         return Derived::norm_sqr(s);
     }
 
-    // f(state_proto_i, states_i..., rhs_proto_i, rhs_states_i...) for each element i (e.g. y + h*f).
-    // It visits elements in the same order as state_dtor and rhs_dtor do.
+    // The system's mixed loop: f(state_proto_i, states_i..., rhs_proto_i, rhs_states_i...) for each
+    // element i of its states and then its rhs-states, all of the shapes of the two prototypes
+    // (e.g. y_new = y + h*f). It visits the elements in the order state_dtor and rhs_dtor do, and is
+    // the system's and not its descriptors', as only the system knows how their elements correspond.
+    // The solvers call it through ode::mixed_for_each<SD>, which takes the prototypes apart.
     template<typename F, typename SP, typename RP, typename... Q, typename... R>
     static void mixed_for_each(F&& f, SP&& state_proto, RP&& rhs_proto, std::tuple<Q...> states, std::tuple<R...> rhs_states){
         Derived::mixed_for_each(std::forward<F>(f), std::forward<SP>(state_proto), std::forward<RP>(rhs_proto), std::move(states), std::move(rhs_states));

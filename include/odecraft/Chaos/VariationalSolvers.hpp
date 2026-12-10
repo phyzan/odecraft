@@ -215,7 +215,7 @@ private:
     [[no_unique_address]] ::ode::detail::scratch_if<JAC_RHS, MainJacMat> jm_scratch_;  // J, for J*delta_q
     worker_t<MainState> y_scratch_;                                              // finite differences: the shifted point,
     worker_t<MainRhsState> ydot1_scratch_, ydot2_scratch_;                       // and the evaluations around it
-    worker_t<MainRhsState> col_scratch_;                                         // delta_J
+    worker_t<MainRhsState> col_scratch_;                                         // delta_J's column, jacmat_findiffs' steps
     [[no_unique_address]] ::ode::detail::scratch_if<AD_DIR || AD_JAC_DIR, detail::dir_state_t<T, SD>> y_dir_scratch_;
     [[no_unique_address]] ::ode::detail::scratch_if<AD_DIR, detail::dir_rhs_t<T, SD>> ydot_dir_scratch_;
     [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC_DIR, detail::jac_rhs_t<T, SD>> ydot_jac_scratch_;
