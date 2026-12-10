@@ -61,11 +61,11 @@ double difference_accuracy(){
     return 10 * std::sqrt(epsilon<T>());
 }
 
-/// @brief The Euclidean norm of a state of SD, computed in T.
-template<typename SD, typename T, typename State>
-T norm_of(const State& state){
+/// @brief The Euclidean norm of an rhs-state of SD, e.g. a deviation vector, computed in T.
+template<typename SD, typename T, typename Rhs>
+T norm_of(const Rhs& v){
     T sum = 0;
-    SD::for_each([&sum](const auto& x){ sum += x * x; }, state);
+    SD::rhs_dtor::for_each([&sum](const auto& x){ sum += x * x; }, v);
     return sqrt(sum);
 }
 

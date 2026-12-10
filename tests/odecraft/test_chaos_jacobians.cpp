@@ -244,8 +244,13 @@ TEMPLATE_TEST_CASE("The variational descriptors work on both halves of their sta
         auto a = make_var_state<SD, T>({1, 2}, {3, 4});
         const auto b = make_var_state<SD, T>({10, 20}, {30, 40});
 
-        V::for_each([](T& a_i, const T& b_i){ a_i += b_i; }, a, b);
+        VT::for_each([](T& a_i, const T& b_i){ a_i += b_i; }, a, b);
         CHECK(same_state<V>(a, make_var_state<SD, T>({11, 22}, {33, 44})));
+
+        auto c = a;
+        ode::mixed_for_each<V>([](T& c_i, const T& b_i, const T& f_i){ c_i = b_i + f_i; },
+            std::forward_as_tuple(c, b), std::forward_as_tuple(make_var_rhs<SD, T>({1, 2}, {3, 4})));
+        CHECK(same_state<V>(c, make_var_state<SD, T>({11, 22}, {33, 44})));
         CHECK(VT::all_true([](const T& x){ return x > 10; }, a));
         CHECK_FALSE(VT::all_true([](const T& x){ return x > 30; }, a));
         CHECK(size_of<V>(a) == 4);

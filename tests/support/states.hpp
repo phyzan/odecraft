@@ -123,8 +123,9 @@ struct TaggedDescriptor{
  * @brief A system of N components (a runtime number for N = 0) whose states and rhs-states are
  * distinct types, points and velocities, neither of which converts into the other.
  *
- * The loop of each of its State Descriptors takes only its own type, and only the system's loop
- * mixes the two. A solver that takes one for the other anywhere does not compile with it.
+ * The loop of each of its State Descriptors takes only its own type, and the system's mixed loop
+ * only points as states and velocities as rhs-states. A solver that takes one for the other
+ * anywhere does not compile with it.
  */
 template<size_t N>
 struct SplitSystem{
@@ -146,9 +147,17 @@ struct SplitSystem{
         return s*s;
     }
 
-    template<typename F, typename... X> requires (sizeof...(X) > 0 && ((detail::TaggedAs<X, detail::PointTag> || detail::TaggedAs<X, detail::VelocityTag>) && ...))
-    static void for_each(F&& f, X&&... x){
-        detail::for_each_component(f, std::forward<X>(x)...);
+    template<typename F, typename SP, typename RP, typename... Q, typename... R>
+        requires (detail::TaggedAs<SP, detail::PointTag> && (detail::TaggedAs<Q, detail::PointTag> && ...)
+            && detail::TaggedAs<RP, detail::VelocityTag> && (detail::TaggedAs<R, detail::VelocityTag> && ...))
+    static void mixed_for_each(F&& f, SP&& state_proto, RP&& rhs_proto, std::tuple<Q...> states, std::tuple<R...> rhs_states){
+        std::apply([&](auto&... q){
+            std::apply([&](auto&... r){
+                for (size_t i = 0; i < state_proto.size(); ++i){
+                    f(state_proto[i], q[i]..., rhs_proto[i], r[i]...);
+                }
+            }, rhs_states);
+        }, states);
     }
 
     template<typename To, typename From>

@@ -401,7 +401,7 @@ void coef_mat_interp_dop853(state_t<T, SD>& result, const T& t, const T& t1, con
     const T x = (t - t1) / h;  // theta
     const T one_minus_x = 1 - x;
 
-    SD::for_each([&](S& r_i, const S& y1_i, const S& F0, const S& F1, const S& F2, const S& F3, const S& F4, const S& F5, const S& F6){
+    mixed_for_each<SD>([&](S& r_i, const S& y1_i, const S& F0, const S& F1, const S& F2, const S& F3, const S& F4, const S& F5, const S& F6){
         S r = F6 * x;
         r = (r + F5) * one_minus_x;
         r = (r + F4) * x;
@@ -410,7 +410,7 @@ void coef_mat_interp_dop853(state_t<T, SD>& result, const T& t, const T& t1, con
         r = (r + F1) * one_minus_x;
         r = (r + F0) * x;
         r_i = r + y1_i;
-    }, result, y1, F[0], F[1], F[2], F[3], F[4], F[5], F[6]);
+    }, std::forward_as_tuple(result, y1), std::forward_as_tuple(F[0], F[1], F[2], F[3], F[4], F[5], F[6]));
 }
 
 template<typename T, typename SD, typename Etab>
@@ -426,7 +426,7 @@ T dop853_error_norm(const std::array<rhs_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& 
 
     // E3 and E5 vanish but for the stages 0 and 5..11
     [&]<size_t... k>(std::index_sequence<k...>){
-        SD::for_each([&](const S& q_j, const S& q_new_j, const T& rtol_j, const T& atol_j, const auto&... K_kj){
+        mixed_for_each<SD>([&](const S& q_j, const S& q_new_j, const T& rtol_j, const T& atol_j, const auto&... K_kj){
             const auto abs_qj = abs(q_j);
             const auto abs_qj_new = abs(q_new_j);
             const T scale = atol_j + rtol_j * std::max(abs_qj, abs_qj_new);
@@ -435,7 +435,7 @@ T dop853_error_norm(const std::array<rhs_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& 
             err5_norm_2 += SD::norm_sqr(err5);
             err3_norm_2 += SD::norm_sqr(err3);
             ++n;
-        }, q, q_new, rtol, atol, K[k]...);
+        }, std::forward_as_tuple(q, q_new, rtol), std::forward_as_tuple(atol, K[k]...));
     }(stages<0, 5, 6, 7, 8, 9, 10, 11>);
 
     if (err5_norm_2 == 0 && err3_norm_2 == 0){
@@ -530,11 +530,11 @@ void DOP853<T, SD, OdeType, SP, Derived>::cache_coef_matrix() const{
 
     // F[0..2], from the end points of the step and the derivatives there: K[0] and K[12]. Like
     // the rest, they are rhs-states: F[0] = delta_y is the displacement of the step
-    SD::for_each([&h](S& F0, S& F1, S& F2, const S& y_old_i, const S& y_new_i, const S& f_old_i, const S& f_new_i){
+    mixed_for_each<SD>([&h](const S& y_old_i, const S& y_new_i, S& F0, S& F1, S& F2, const S& f_old_i, const S& f_new_i){
         F0 = y_new_i - y_old_i;                                     // delta_y
         F1 = h*f_old_i - (y_new_i - y_old_i);                       // h*f_old - delta_y
         F2 = T(2)*(y_new_i - y_old_i) - h*(f_new_i + f_old_i);
-    }, coef_mat_[0], coef_mat_[1], coef_mat_[2], y_old, y_new, K_[0], K_[N_STAGES]);
+    }, std::forward_as_tuple(y_old, y_new), std::forward_as_tuple(coef_mat_[0], coef_mat_[1], coef_mat_[2], K_[0], K_[N_STAGES]));
 
     // F[3:] = h * D @ K, where D vanishes but for the stages 0 and 5..15
     for (size_t i = 0; i < INTERP_ORDER - 3; i++){

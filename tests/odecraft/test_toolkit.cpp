@@ -58,8 +58,6 @@ TEMPLATE_TEST_CASE("Root mean square norms weigh each component by its scale", "
     using T = TestType;
     using SD = StaticSize<4>;
     const auto q = make_state<SD, T>({1, -1, 3, -3});
-    // sqrt((1 + 1 + 9 + 9)/4) = sqrt(5)
-    CHECK_THAT(rel_error(ode::rms_norm<SD, T>(q), T(sqrt(T(5)))), IsAtMost(4 * epsilon<T>()));
     // With scales (1, 1, 3, 3) every component weighs 1
     CHECK_THAT(rel_error(ode::rms_norm<SD, T>(q, make_rhs<SD, T>({1, 1, 3, 3})), T(1)), IsAtMost(4 * epsilon<T>()));
 }

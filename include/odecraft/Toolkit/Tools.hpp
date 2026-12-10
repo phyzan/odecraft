@@ -4,6 +4,7 @@
 #include <chrono>
 #include <functional>
 #include <cmath>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <xdiff/xdiff.hpp>
@@ -473,6 +474,21 @@ void copy_state(typename ST::template state_type<U>& dst, const typename ST::tem
     ST::for_each([](U& xi, const U& si){
         xi = si;
     }, dst, src);
+}
+
+/**
+ * @brief f(x_i..., z_i...) for each element i of the states x and rhs-states z, e.g.
+ * mixed_for_each<SD>(f, std::forward_as_tuple(y, q), std::forward_as_tuple(f)).
+ */
+template<typename SD, typename F, typename... X, typename... Z>
+void mixed_for_each(F&& f, std::tuple<X...> states, std::tuple<Z...> rhs_states){
+    static_assert(sizeof...(X) > 0 && sizeof...(Z) > 0, "mixed_for_each takes at least one state and one rhs-state");
+    std::apply([&f, &rhs_states](auto&& x0, auto&&... x){
+        std::apply([&](auto&& z0, auto&&... z){
+            SD::mixed_for_each(f, std::forward<decltype(x0)>(x0), std::forward<decltype(z0)>(z0),
+                std::forward_as_tuple(std::forward<decltype(x)>(x)...), std::forward_as_tuple(std::forward<decltype(z)>(z)...));
+        }, std::move(rhs_states));
+    }, std::move(states));
 }
 
 // An rhs-state of the system SD with the shape of the rhs at the state q, e.g. for the solvers'

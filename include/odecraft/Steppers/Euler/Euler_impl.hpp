@@ -44,9 +44,9 @@ StepResult Euler<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_new, T& habs_new,
 
     decltype(auto) f = ydot_scratch_.get();
     this->rhs(f, t, q);
-    SD::for_each([&h](value_t<T, SD>& qi_new, const value_t<T, SD>& qi, const value_t<T, SD>& fi){
+    mixed_for_each<SD>([&h](value_t<T, SD>& qi_new, const value_t<T, SD>& qi, const value_t<T, SD>& fi){
         qi_new = qi + fi * h;
-    }, q_new, q, f);
+    }, std::forward_as_tuple(q_new, q), std::forward_as_tuple(f));
     if (!all_are_finite<T, SD>(q_new)){
         return StepResult::NonFiniteError;
     }else{

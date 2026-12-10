@@ -58,7 +58,7 @@ Clang from 13.
 |---|---|
 | `odecraft/test_steppers.cpp` | Every stepper against exact solutions, forward and backward: orders of convergence, tolerance proportionality, full-precision steps, stiffness |
 | `odecraft/test_precision.cpp` | Extended precision: long double, mpreal, LazyType |
-| `odecraft/test_state_descriptors.cpp` | System descriptors: runtime- and static-sized states, tensor layouts, Jacobian linear algebra, states and rhs-states of distinct types |
+| `odecraft/test_state_descriptors.cpp` | System descriptors: runtime- and static-sized states, the loops of each kind and the mixed loop, tensor layouts, Jacobian linear algebra, states and rhs-states of distinct types |
 | `odecraft/test_solver_lifecycle.cpp` | Construction, `advance*`, observers, checkpoints, `SetICs`, `Reset`, `clone`, interpolators |
 | `odecraft/test_solver_failure.cpp` | Stopped solvers: their collapsed states, no interpolation, no advancing |
 | `odecraft/test_jacobians.cpp` | Autodiff, exact and finite-difference Jacobians, with explicit or automatic steps |
@@ -67,7 +67,7 @@ Clang from 13.
 | `odecraft/test_dense_output.cpp` | `interpolate_until`, across masked jumps and when the solver dies midway |
 | `odecraft/test_factories.cpp`, `test_catalogs.cpp` | `getSolver`, the boxing factories, stepper catalogs, the virtual interface |
 | `odecraft/test_ode_driver.cpp` | The `ODE` driver of `OdeInt.hpp`: integration routines, `t_eval`, events and their options, dense solutions, `clone`, `reset`, `clear` |
-| `odecraft/test_chaos.cpp`, `test_chaos_jacobians.cpp` | Variational solvers: exact Lyapunov exponents, the main and full-system Jacobians, every integration routine, the variational driver |
+| `odecraft/test_chaos.cpp`, `test_chaos_jacobians.cpp` | Variational solvers: exact Lyapunov exponents, the main and full-system Jacobians, the loops of the variational descriptors, every integration routine, the variational driver |
 | `odecraft/test_toolkit.cpp`, `test_univariate_interpolation.cpp` | Numerical tools, and the dense-output interpolators |
 | `odecraft/test_nd_interpolation.cpp`, `test_vector_fields.cpp` | Regular and scattered N-dimensional interpolation, Delaunay triangulations, vector fields and streamlines |
 | `crafted/*.cpp` | The whole `ode::crafted` interface, over the scalar types it ships |

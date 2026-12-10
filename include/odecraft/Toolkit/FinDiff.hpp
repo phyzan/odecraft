@@ -47,7 +47,7 @@ constexpr void jac_approx_impl(Callable&& func, StepCaller&& step_elem, jacmat_t
         yj = qj; // restore it for the next column
 
         auto two_h = 2 * vj;
-        SD::for_each([&two_h](S& ydot2_i, const S& ydot1_i){
+        SD::rhs_dtor::for_each([&two_h](S& ydot2_i, const S& ydot1_i){
             ydot2_i = (ydot2_i - ydot1_i) / two_h;
         }, ydot2, ydot1);
         return std::tie(ydot2);

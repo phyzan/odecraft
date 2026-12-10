@@ -1,5 +1,7 @@
 #pragma once
 
+#include <tuple>
+
 
 #include <odecraft/Toolkit/Toolkit.hpp>
 
@@ -311,11 +313,16 @@ struct ArraySystemDescriptor{
         return s*s;
     }
 
-    template<typename F, typename U, typename... Rest>
-    static void for_each(F&& f, U&& proto, Rest&&... rest){
-        for (size_t i = 0; i < proto.size(); i++){
-            f(proto[i], rest[i]...);
-        }
+    // f(state_proto[i], states[i]..., rhs_proto[i], rhs_states[i]...) for each index i
+    template<typename F, typename SP, typename RP, typename... Q, typename... R>
+    static void mixed_for_each(F&& f, SP&& state_proto, RP&& rhs_proto, std::tuple<Q...> states, std::tuple<R...> rhs_states){
+        std::apply([&](auto&... q){
+            std::apply([&](auto&... r){
+                for (size_t i = 0; i < state_proto.size(); i++){
+                    f(state_proto[i], q[i]..., rhs_proto[i], r[i]...);
+                }
+            }, rhs_states);
+        }, states);
     }
 
     // ----------- Override -----------

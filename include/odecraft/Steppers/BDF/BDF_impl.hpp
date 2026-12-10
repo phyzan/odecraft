@@ -47,19 +47,19 @@ void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, con
     using S = value_t<T, SD>;
 
     // result = y + sum_j D[j+1] * p_j, where p_j = prod_{m <= j} (t - (t2 - h*m)) / (h*(1+m))
-    SD::for_each([](S& r_i){
+    SD::state_dtor::for_each([](S& r_i){
         r_i = 0;
     }, result);
 
     T p = 1;
     for (size_t j=0; j<order; j++){
         p *= (t - (t2 - h*j))/(h*(1+j));
-        SD::for_each([&p](S& r_i, const S& D_i){
+        mixed_for_each<SD>([&p](S& r_i, const S& D_i){
             r_i += D_i * p;
-        }, result, D[j+1]);
+        }, std::forward_as_tuple(result), std::forward_as_tuple(D[j+1]));
     }
 
-    SD::for_each([](S& r_i, const S& y_i){
+    SD::state_dtor::for_each([](S& r_i, const S& y_i){
         r_i = y_i + r_i;
     }, result, D.y);
 }
@@ -91,7 +91,7 @@ BDF<T, SD, OdeType, SP, Derived>::BDF(OdeType ode, T t0, State q0, RealState rto
     const T rtol_floor = 100*std::numeric_limits<T>::epsilon();
     T rtol_min = inf<T>();
     [[maybe_unused]] bool zero_rtol = false; // only read for the warning
-    SD::for_each([&](const T& rtol_i){
+    SD::state_dtor::for_each([&](const T& rtol_i){
         if (rtol_i == 0){
             zero_rtol = true;
             set_min(rtol_min, rtol_min, rtol_floor);
@@ -245,9 +245,9 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
         t_new = t + habs * this->direction();
 
         this->set_prediction(y_pred);
-        SD::for_each([](T& scale_i, const T& atol_i, const T& rtol_i, const S& y_pred_i){
+        mixed_for_each<SD>([](const T& rtol_i, const S& y_pred_i, T& scale_i, const T& atol_i){
             scale_i = atol_i + rtol_i * abs(y_pred_i);
-        }, scale, atol, rtol, y_pred);
+        }, std::forward_as_tuple(rtol, y_pred), std::forward_as_tuple(scale, atol));
         this->set_psi(psi);
 
         converged = false;
@@ -288,10 +288,10 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 
         safety = T(18UL * NEWTON_MAXITER + 9UL)/(20UL * NEWTON_MAXITER + 10UL*conv_result.n_iter);
         const cache_t<T> err_const = coefs_.ERR_CONST[order_];
-        SD::for_each([&err_const](T& scale_i, S& error_i, const T& atol_i, const T& rtol_i, const S& y_new_i, const S& d_i){
+        mixed_for_each<SD>([&err_const](const T& rtol_i, const S& y_new_i, T& scale_i, S& error_i, const T& atol_i, const S& d_i){
             scale_i = atol_i + rtol_i * abs(y_new_i);
             error_i = err_const * d_i;
-        }, scale, work, atol, rtol, y_new, d);
+        }, std::forward_as_tuple(rtol, y_new), std::forward_as_tuple(scale, work, atol, d));
         error_norm = rms_norm<SD, T>(work, scale);
         if (error_norm > 1){
             factor = std::max<T>(this->min_factor(), safety * pow(error_norm, T(-1)/(order_+1)));
@@ -316,9 +316,9 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
         }, D[i], D[i+1]);
     }
     // and the solution moves by the first difference
-    SD::for_each([](S& y_i, const S& D1_i){
+    mixed_for_each<SD>([](S& y_i, const S& D1_i){
         y_i += D1_i;
-    }, D.y, D[1]);
+    }, std::forward_as_tuple(D.y), std::forward_as_tuple(D[1]));
 
     if (n_eq_steps_ < order_ + 1){
         return StepResult::Success;
@@ -330,7 +330,7 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 
     if (order_ > 1){
         const cache_t<T> err_const = coefs_.ERR_CONST[order_-1];
-        SD::for_each([&err_const](S& error_i, const S& D_i){
+        SD::rhs_dtor::for_each([&err_const](S& error_i, const S& D_i){
             error_i = err_const * D_i;
         }, work, D[order_]);
         error_norms[0] = rms_norm<SD, T>(work, scale);
@@ -340,7 +340,7 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 
     if (order_ < BDF_MAX_ORDER){
         const cache_t<T> err_const = coefs_.ERR_CONST[order_+1];
-        SD::for_each([&err_const](S& error_i, const S& D_i){
+        SD::rhs_dtor::for_each([&err_const](S& error_i, const S& D_i){
             error_i = err_const * D_i;
         }, work, D[order_+2]);
         error_norms[2] = rms_norm<SD, T>(work, scale);
@@ -392,7 +392,7 @@ detail::NewtConv BDF<T, SD, OdeType, SP, Derived>::solve_bdf_system(State& y, co
     for (size_t k=0; k<NEWTON_MAXITER; k++){
         // work holds f(t_new, y), then the right hand side c*f - psi - d, then the correction dy
         this->rhs(work, t_new, y);
-        SD::for_each([&c](S& w_i, const S& psi_i, const S& d_i){
+        SD::rhs_dtor::for_each([&c](S& w_i, const S& psi_i, const S& d_i){
             w_i = c * w_i - psi_i - d_i;
         }, work, psi, d);
         SD::JD::linalg::lu_solve(work, A_, piv_, work);
@@ -408,10 +408,10 @@ detail::NewtConv BDF<T, SD, OdeType, SP, Derived>::solve_bdf_system(State& y, co
             break;
         }
 
-        SD::for_each([](S& y_i, S& d_i, const S& dy_i){
+        mixed_for_each<SD>([](S& y_i, S& d_i, const S& dy_i){
             y_i += dy_i;
             d_i += dy_i;
-        }, y, d, work);
+        }, std::forward_as_tuple(y), std::forward_as_tuple(d, work));
 
         if (!all_are_finite<T, SD>(y)){
             flag = StepResult::NonFiniteError;
@@ -478,9 +478,9 @@ void BDF<T, SD, OdeType, SP, Derived>::set_prediction(State& y) const{
         y_i += D0_i;
     }, y, D.y);
     for (size_t i=1; i < order_+1; i++){
-        SD::for_each([](S& y_i, const S& D_i){
+        mixed_for_each<SD>([](S& y_i, const S& D_i){
             y_i += D_i;
-        }, y, D[i]);
+        }, std::forward_as_tuple(y), std::forward_as_tuple(D[i]));
     }
 }
 

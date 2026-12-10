@@ -25,9 +25,15 @@ TEMPLATE_TEST_CASE("State descriptors visit check and print their states", "[con
             auto a = make_state<SD, T>({1, 2, 3});
             const auto b = make_state<SD, T>({10, 20, 30});
 
-            // for_each walks several states in lockstep, writing through the first
-            SD::for_each([](T& a_i, const T& b_i){ a_i += b_i; }, a, b);
+            // The loop of the states walks several of them in lockstep, writing through the first
+            ST::for_each([](T& a_i, const T& b_i){ a_i += b_i; }, a, b);
             CHECK(same_state<SD>(a, make_state<SD, T>({11, 22, 33})));
+
+            // and the mixed loop takes the states, then the rhs-states
+            auto c = a;
+            ode::mixed_for_each<SD>([](T& c_i, const T& b_i, const T& f_i){ c_i = b_i + f_i; },
+                std::forward_as_tuple(c, b), std::forward_as_tuple(make_rhs<SD, T>({1, 2, 3})));
+            CHECK(same_state<SD>(c, make_state<SD, T>({11, 22, 33})));
 
             CHECK(ST::all_true([](const T& x){ return x > 10; }, a));
             CHECK_FALSE(ST::all_true([](const T& x){ return x > 11; }, a));
@@ -63,7 +69,7 @@ TEMPLATE_TEST_CASE("Tensor descriptors keep the shape of their states", "[contra
     CHECK((resized.shape(0) == 2 && resized.shape(1) == 3));
 
     T sum = 0;
-    SD::for_each([&sum](const T& x){ sum += x; }, ref);
+    SD::state_dtor::for_each([&sum](const T& x){ sum += x; }, ref);
     CHECK(to_double(sum) == 6);
 }
 

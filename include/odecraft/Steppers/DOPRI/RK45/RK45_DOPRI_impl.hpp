@@ -29,11 +29,11 @@ XDIFF_FORCEINLINE T rk45_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t
     t_new = t + h;
 
     // Error norm calculation
-    SD::for_each([&](const S& q_i, const S& k0_i, const S& k2_i, const S& k3_i, const S& k4_i, const S& k5_i, const S& k6_i, const T& rtol_i, const T& atol_i, T& scaled_err_i){
+    mixed_for_each<SD>([&](const S& q_i, const T& rtol_i, const S& k0_i, const S& k2_i, const S& k3_i, const S& k4_i, const S& k5_i, const S& k6_i, const T& atol_i, T& scaled_err_i){
         const auto err   = h * (E[0]*k0_i + E[2]*k2_i + E[3]*k3_i + E[4]*k4_i + E[5]*k5_i + E[6]*k6_i);
         const auto scale = atol_i + rtol_i * (abs(q_i) + abs(k0_i * h));
         scaled_err_i = abs(err) / scale;
-    }, q, K[0], K[2], K[3], K[4], K[5], K[6], rtol, atol, scaled_err);
+    }, std::forward_as_tuple(q, rtol), std::forward_as_tuple(K[0], K[2], K[3], K[4], K[5], K[6], atol, scaled_err));
 
     return max_elem<T, SD>(scaled_err);
 }

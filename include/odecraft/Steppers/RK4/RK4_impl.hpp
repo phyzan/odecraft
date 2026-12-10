@@ -11,24 +11,24 @@ void rk4_step(state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T
               std::array<rhs_t<T, SD>, 5>& K, state_t<T, SD>& r, RhsFn&& rhs){
     using S = value_t<T, SD>;
 
-    SD::for_each([&](S& r_i, const S& q_i, const S& k0_i){
+    mixed_for_each<SD>([&](S& r_i, const S& q_i, const S& k0_i){
         r_i = q_i + h * k0_i / T(2);
-    }, r, q, K[0]);
+    }, std::forward_as_tuple(r, q), std::forward_as_tuple(K[0]));
     rhs(K[1], t + h/2, r);
 
-    SD::for_each([&](S& r_i, const S& q_i, const S& k1_i){
+    mixed_for_each<SD>([&](S& r_i, const S& q_i, const S& k1_i){
         r_i = q_i + h * k1_i / T(2);
-    }, r, q, K[1]);
+    }, std::forward_as_tuple(r, q), std::forward_as_tuple(K[1]));
     rhs(K[2], t + h/2, r);
 
-    SD::for_each([&](S& r_i, const S& q_i, const S& k2_i){
+    mixed_for_each<SD>([&](S& r_i, const S& q_i, const S& k2_i){
         r_i = q_i + h * k2_i;
-    }, r, q, K[2]);
+    }, std::forward_as_tuple(r, q), std::forward_as_tuple(K[2]));
     rhs(K[3], t + h, r);
 
-    SD::for_each([&](S& qn_i, const S& q_i, const S& k0_i, const S& k1_i, const S& k2_i, const S& k3_i){
+    mixed_for_each<SD>([&](S& qn_i, const S& q_i, const S& k0_i, const S& k1_i, const S& k2_i, const S& k3_i){
         qn_i = q_i + h * (k0_i + T(2)*k1_i + T(2)*k2_i + k3_i) / T(6);
-    }, q_new, q, K[0], K[1], K[2], K[3]);
+    }, std::forward_as_tuple(q_new, q), std::forward_as_tuple(K[0], K[1], K[2], K[3]));
 }
 
 template<typename T, typename SD>
@@ -47,9 +47,9 @@ void rk4_interp(state_t<T, SD>& out, const T& t, const T& t1, const T& t2, const
     const T h01 = 3*x2 - 2*x3;
     const T h11 = -x2 + x3;
 
-    SD::for_each([&](S& out_i, const S& y1_i, const S& y2_i, const S& f1_i, const S& f2_i){
+    mixed_for_each<SD>([&](S& out_i, const S& y1_i, const S& y2_i, const S& f1_i, const S& f2_i){
         out_i = h00 * y1_i + h * h10 * f1_i + h01 * y2_i + h * h11 * f2_i;
-    }, out, y1, y2, f1, f2);
+    }, std::forward_as_tuple(out, y1, y2), std::forward_as_tuple(f1, f2));
 }
 
 } // namespace ode::detail

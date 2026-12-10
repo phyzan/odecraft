@@ -13,17 +13,17 @@ namespace ode::detail{
 template<typename SD, typename State, typename Rhs, size_t NK, typename T, typename Tab, size_t... j>
 XDIFF_FORCEINLINE void rk_stage(State& r, const State& q, const T& h_, const std::array<Rhs, NK>& K, const Tab& A, size_t i, std::index_sequence<j...>){
     const cache_t<T> h = h_;
-    SD::for_each([&](auto& r_k, const auto& q_k, const auto&... K_jk){
+    mixed_for_each<SD>([&](auto& r_k, const auto& q_k, const auto&... K_jk){
         r_k = q_k + h * (... + (A(i, j) * K_jk));
-    }, r, q, K[j]...);
+    }, std::forward_as_tuple(r, q), std::forward_as_tuple(K[j]...));
 }
 
 template<typename SD, typename State, typename Rhs, size_t NK, typename T, typename Tab, size_t... j>
 XDIFF_FORCEINLINE void rk_stage(State& r, const State& q, const T& h_, const std::array<Rhs, NK>& K, const Tab& b, std::index_sequence<j...>){
     const cache_t<T> h = h_;
-    SD::for_each([&](auto& r_k, const auto& q_k, const auto&... K_jk){
+    mixed_for_each<SD>([&](auto& r_k, const auto& q_k, const auto&... K_jk){
         r_k = q_k + h * (... + (b(j) * K_jk));
-    }, r, q, K[j]...);
+    }, std::forward_as_tuple(r, q), std::forward_as_tuple(K[j]...));
 }
 
 template<typename SD, typename Rhs, size_t NK, typename T, typename Tab, size_t... j>

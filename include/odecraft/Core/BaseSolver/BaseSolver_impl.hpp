@@ -202,9 +202,9 @@ T BaseSolver<Derived, T, SD, OdeType, SP>::auto_step(const T& t, const State& q)
     decltype(auto) f0 = ydot1_scratch.get();
     decltype(auto) f1 = ydot2_scratch.get();
 
-    SD::for_each([](T& s_i, const T& rtol_i, const T& atol_i, const value_t<T, SD>& q_i){
+    mixed_for_each<SD>([](const T& rtol_i, const value_t<T, SD>& q_i, T& s_i, const T& atol_i){
         s_i = atol_i + rtol_i * abs(q_i);
-    }, scale, this->rtol(), this->atol(), q);
+    }, std::forward_as_tuple(this->rtol(), q), std::forward_as_tuple(scale, this->atol()));
 
     this->rhs(f0, t, q);
     T d0 = rms_norm<SD, T>(q, scale);
@@ -214,9 +214,9 @@ T BaseSolver<Derived, T, SD, OdeType, SP>::auto_step(const T& t, const State& q)
     } else {
         h0 = d0/d1/100;
     }
-    SD::for_each([&h0, dir](value_t<T, SD>& y1_i, const value_t<T, SD>& q_i, const value_t<T, SD>& f0_i){
+    mixed_for_each<SD>([&h0, dir](value_t<T, SD>& y1_i, const value_t<T, SD>& q_i, const value_t<T, SD>& f0_i){
         y1_i = q_i + h0 * dir * f0_i;
-    }, y1, q, f0);
+    }, std::forward_as_tuple(y1, q), std::forward_as_tuple(f0));
 
     this->rhs(f1, t+h0*dir, y1);
 

@@ -55,8 +55,12 @@ public:
     template<typename Stepper, hasRhsFunc<T, State, RhsState> OdeType>
     ODE(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
 
-    DEFAULT_RULE_OF_FOUR(ODE)
+    ODE(BoxedSolver<T, SD, UtilPolicy::RichVirtual> stepper);
 
+    ODE(const ODE&) = default;
+    ODE(ODE&&) noexcept = default;
+    ODE& operator=(const ODE&) = default;
+    ODE& operator=(ODE&&) noexcept = default;
     virtual ~ODE() = default;
 
     void                        Rhs(RhsState& out, const T& t, const State& q) const;
@@ -143,6 +147,8 @@ protected:
 
     template<typename Stepper, hasRhsFunc<T, State, RhsState> OdeType>
     void    init(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
+
+    void    init(BoxedSolver<T, SD, UtilPolicy::RichVirtual> stepper);
 
     virtual void    register_state();
 

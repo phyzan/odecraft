@@ -94,12 +94,11 @@ struct SystemDescriptor{
         return Derived::norm_sqr(s);
     }
 
-    // The element-wise loop of the system: f(x_i, y_i, ...) for each element i of its states and
-    // rhs-states, in any mix, all of the shape of the first (e.g. y_new = y + h*f). It is the
-    // system's and not its descriptors', as only the system knows how they correspond.
-    template<typename F, typename First, typename... Rest>
-    static void for_each(F&& f, First&& proto, Rest&&... rest){
-        Derived::for_each(std::forward<F>(f), std::forward<First>(proto), std::forward<Rest>(rest)...);
+    // f(state_proto_i, states_i..., rhs_proto_i, rhs_states_i...) for each element i (e.g. y + h*f).
+    // It visits elements in the same order as state_dtor and rhs_dtor do.
+    template<typename F, typename SP, typename RP, typename... Q, typename... R>
+    static void mixed_for_each(F&& f, SP&& state_proto, RP&& rhs_proto, std::tuple<Q...> states, std::tuple<R...> rhs_states){
+        Derived::mixed_for_each(std::forward<F>(f), std::forward<SP>(state_proto), std::forward<RP>(rhs_proto), std::move(states), std::move(rhs_states));
     }
 
     // Gives dst, an rhs-state, the shape that the rhs of the state ref has
@@ -136,7 +135,7 @@ struct SystemDescriptor{
         // gradient of f_i, which has the shape of the state.
 
         // By columns (finite differences), one per element j of the state: states... are states
-        // and rhs-states in any mix, as for SD::for_each (e.g. the point, a tolerance, the steps
+        // and rhs-states in any mix, as for SD::mixed_for_each (e.g. the point, a tolerance, the steps
         // of a difference), and g(states[j]...) returns column j of every
         // J_k as a tuple of rhs-states, e.g. std::tie(col_0, col_1, ...), where
         // out = std::tie(J_0, J_1, ...), all of one shape. f(J_k(i, j), col_k[i]) writes each

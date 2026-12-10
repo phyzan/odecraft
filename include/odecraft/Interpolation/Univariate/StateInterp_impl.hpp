@@ -563,7 +563,7 @@ void lin_interp(state_t<T, SD>& result, const T& t, const T& t1, const T& t2, co
     auto interval = t2 - t1;
     auto delta_t = t - t1;
 
-    SD::for_each([&interval, &delta_t](value_t<T, SD>& r_i, const value_t<T, SD>& y1_i, const value_t<T, SD>& y2_i){
+    SD::state_dtor::for_each([&interval, &delta_t](value_t<T, SD>& r_i, const value_t<T, SD>& y1_i, const value_t<T, SD>& y2_i){
         r_i = y1_i + (y2_i - y1_i) / interval * delta_t;
     }, result, y1, y2);
 }
@@ -578,15 +578,15 @@ void coef_mat_interp(state_t<T, SD>& result, const T& t, const T& t1, const T& t
 
     using S = value_t<T, SD>;
 
-    SD::for_each([](S& r_i, const S& y1_i){
+    SD::state_dtor::for_each([](S& r_i, const S& y1_i){
         r_i = y1_i;
     }, result, y1);
 
     T x_power = x;
     for (size_t j=0; j<order; ++j){
-        SD::for_each([&h, &x_power](S& r_i, const S& c_i){
+        mixed_for_each<SD>([&h, &x_power](S& r_i, const S& c_i){
             r_i += h * c_i * x_power;
-        }, result, coef_mat[j]);
+        }, std::forward_as_tuple(result), std::forward_as_tuple(coef_mat[j]));
         x_power *= x;
     }
 }

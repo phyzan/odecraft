@@ -3,6 +3,7 @@
 #include "odecraft/Toolkit/Tools.hpp"
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 namespace ode::contracts{
 
@@ -89,11 +90,18 @@ struct VarSD{
         return SD::norm_sqr(value);
     }
 
-    // The mains are states and rhs-states of SD, in any mix, and the variations all rhs-states
-    template<typename F, typename First, typename... Rest>
-    static void for_each(F&& f, First&& proto, Rest&&... rest){
-        SD::for_each(f, std::forward<First>(proto).main, std::forward<Rest>(rest).main...);
-        SD::rhs_dtor::for_each(f, std::forward<First>(proto).variation, std::forward<Rest>(rest).variation...);
+    // main through SD's mixed loop, then variation (rhs-states of SD) through rhs_dtor
+    template<typename F, typename SP, typename RP, typename... Q, typename... R>
+    static void mixed_for_each(F&& f, SP&& state_proto, RP&& rhs_proto, std::tuple<Q...> states, std::tuple<R...> rhs_states){
+        std::apply([&](auto&&... q){
+            std::apply([&](auto&&... r){
+                SD::mixed_for_each(f, std::forward<SP>(state_proto).main, std::forward<RP>(rhs_proto).main,
+                    std::forward_as_tuple(std::forward<decltype(q)>(q).main...),
+                    std::forward_as_tuple(std::forward<decltype(r)>(r).main...));
+                SD::rhs_dtor::for_each(f, std::forward<SP>(state_proto).variation, std::forward<decltype(q)>(q).variation...,
+                    std::forward<RP>(rhs_proto).variation, std::forward<decltype(r)>(r).variation...);
+            }, std::move(rhs_states));
+        }, std::move(states));
     }
 
     template<typename To, typename From>
