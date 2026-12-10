@@ -60,6 +60,24 @@ TEMPLATE_TEST_CASE("An autodiff Jacobian is exact to rounding", "[jacobian][auto
     });
 }
 
+TEMPLATE_TEST_CASE("An autodiff Jacobian follows the point it is asked at", "[jacobian][autodiff]", ODECRAFT_TEST_SCALARS){
+    // The solver makes the duals of the variables once, at its initial state, and moves them to each point
+    using T = TestType;
+    for_each_type<AllKinds<2>>([]<typename SD>(){
+        DYNAMIC_SECTION(kind_name<SD>){
+            const auto solver = solver_of<SD, T>(Nonlinear{});
+            const auto q0 = sample_point<SD, T>();
+            const auto q1 = make_state<SD, T>({-0.5, 0.3});
+            auto J = make_jacmat<SD, T>(q0), J_exact = J;
+            for (const auto* q : {&q1, &q0, &q1}){
+                solver.jac(J, sample_time<T>(), *q);
+                Nonlinear::jacobian<SD, T>(J_exact, sample_time<T>(), *q);
+                CHECK_THAT(max_matrix_error(J, J_exact, 2), IsAtMost(20 * epsilon<T>()));
+            }
+        }
+    });
+}
+
 TEMPLATE_TEST_CASE("An explicit Jacobian is the one the system provides", "[jacobian]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     for_each_type<AllKinds<2>>([]<typename SD>(){

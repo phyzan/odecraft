@@ -49,14 +49,12 @@ using value_t = typename SD::template value_type<T>;
 template<typename T, typename SD, int Order>
 using dual_t = xdiff::Dual<value_t<T, SD>, typename SD::state_dtor, Order>;
 
+// A state of duals, what the Rhs is called on for autodiff: the duals of the variables of the
+// state, which xdiff::set_variables makes once, and set_variable_values moves to each point
 template<typename T, typename SD, int Order>
-using seed_t = xdiff::Seed<value_t<T, SD>, typename SD::state_dtor, Order>;
+using dual_state_t = typename SD::state_dtor::template state_type<dual_t<T, SD, Order>>;
 
-// The seeds of a state, what the Rhs is called on for autodiff
-template<typename T, typename SD, int Order>
-using seed_state_t = xdiff::SeedState<value_t<T, SD>, typename SD::state_dtor, Order>;
-
-// What the Rhs writes, called on seeds
+// What the Rhs writes, called on duals
 template<typename T, typename SD, int Order>
 using dual_rhs_t = typename SD::rhs_dtor::template state_type<dual_t<T, SD, Order>>;
 
@@ -104,13 +102,13 @@ concept supportsRhs =
 
 template<typename F, int Order, typename T, typename SD>
 concept supportsDualRhsAt =
-    requires(F f, dual_rhs_t<T, SD, Order>& out, T t, const seed_state_t<T, SD, Order>& q) {
+    requires(F f, dual_rhs_t<T, SD, Order>& out, T t, const dual_state_t<T, SD, Order>& q) {
         { f.Rhs(out, t, q) } -> std::same_as<void>;
     };
 
 template<typename F, int Order, typename T, typename SD>
 concept supportsDualJacAt =
-    requires(F f, dual_jacmat_t<T, SD, Order>& out, T t, const seed_state_t<T, SD, Order>& q) {
+    requires(F f, dual_jacmat_t<T, SD, Order>& out, T t, const dual_state_t<T, SD, Order>& q) {
         { f.Jac(out, t, q) } -> std::same_as<void>;
     };
 
@@ -490,6 +488,17 @@ void mixed_for_each(F&& f, std::tuple<X...> states, std::tuple<Z...> rhs_states)
                 std::forward_as_tuple(std::forward<decltype(x)>(x)...), std::forward_as_tuple(std::forward<decltype(z)>(z)...));
         }, std::move(rhs_states));
     }, std::move(states));
+}
+
+/**
+ * @brief Moves the duals of the variables of a state of SD, as xdiff::set_variables makes them, to
+ *  the point q: writes their values alone, so that their derivatives stay.
+ */
+template<typename SD, typename Duals, typename U>
+void set_variable_values(Duals& vars, const U& q){
+    SD::state_dtor::for_each([](auto& var, const auto& x){
+        var.value() = x;
+    }, vars, q);
 }
 
 // An rhs-state of the system SD with the shape of the rhs at the state q, e.g. for the solvers'

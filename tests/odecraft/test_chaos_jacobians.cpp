@@ -21,7 +21,7 @@ struct NonlinearSecondOrderOnly {
     void Rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Nonlinear::Rhs(out, t, q); }
 
     template<int Order>
-    void Rhs(ode::dual_rhs_t<T, SD, Order>& out, const T& t, const ode::seed_state_t<T, SD, Order>& q) const { Nonlinear::Rhs(out, t, q); }
+    void Rhs(ode::dual_rhs_t<T, SD, Order>& out, const T& t, const ode::dual_state_t<T, SD, Order>& q) const { Nonlinear::Rhs(out, t, q); }
 };
 
 template<typename SD, typename T>
@@ -42,14 +42,13 @@ auto variational_solver_of(OdeType ode, double atol = 1e-8){
     return ode::chaos::getVariationalSolver<SolverPolicy::Static, SD>(tags::RK45{}, std::move(ode), sample_time<T>(), q, T(1), tol.rtol, tol.atol);
 }
 
-/// @brief The exact derivatives at the sample point.
+/// @brief The exact derivatives at q, the sample point by default.
 template<typename SD, typename T>
 struct Exact {
     jacmat_t<T, SD> J, B;
     rhs_t<T, SD> f, Jdq;
 
-    Exact() : J(make_jacmat<SD, T>(sample_point<SD, T>().main)), B(J), f(ode::rhs_like<SD>(sample_point<SD, T>().main)), Jdq(f) {
-        const auto q = sample_point<SD, T>();
+    explicit Exact(const var_state_t<SD, T>& q = sample_point<SD, T>()) : J(make_jacmat<SD, T>(q.main)), B(J), f(ode::rhs_like<SD>(q.main)), Jdq(f) {
         Nonlinear::jacobian<SD, T>(J, sample_time<T>(), q.main);
         Nonlinear::jacobian_derivative<SD, T>(B, q.main, q.variation);
         Nonlinear::Rhs(f, sample_time<T>(), q.main);
@@ -67,10 +66,10 @@ double second_difference_accuracy(){
     return 500 * std::sqrt(epsilon<T>());
 }
 
-/// @brief The Jacobian of the main system, the full Jacobian and the variational Rhs of a solver.
+/// @brief The Jacobian of the main system, the full Jacobian and the variational Rhs of a solver at
+/// q, the sample point by default.
 template<typename SD, typename T, typename Solver>
-auto derivatives_of(const Solver& solver){
-    const auto q = sample_point<SD, T>();
+auto derivatives_of(const Solver& solver, const var_state_t<SD, T>& q = sample_point<SD, T>()){
     auto J_main = make_jacmat<SD, T>(q.main);
     solver.JacMain(J_main, sample_time<T>(), q.main);
     auto J_full = make_jacmat<VarSD<SD>, T>(q);
@@ -90,18 +89,29 @@ void for_each_kind(Body&& body){
 }
 
 
+/// @brief Every derivative of a variational solver at q, within tol of the exact ones.
+template<typename SD, typename T, typename Solver>
+void check_derivatives_at(const Solver& solver, const var_state_t<SD, T>& q, double tol){
+    const Exact<SD, T> exact(q);
+    const auto [J_main, J_full, rhs] = derivatives_of<SD, T>(solver, q);
+    CHECK_THAT(max_matrix_error(J_main, exact.J, 2), IsAtMost(tol));
+    CHECK_THAT(max_matrix_error(J_full[0], exact.J, 2), IsAtMost(tol));
+    CHECK_THAT(max_matrix_error(J_full[1], exact.B, 2), IsAtMost(tol));
+    CHECK_THAT(max_error<SD>(rhs.main, exact.f), IsAtMost(tol));
+    CHECK_THAT(max_error<SD>(rhs.variation, exact.Jdq), IsAtMost(tol));
+}
+
+
 TEMPLATE_TEST_CASE("Autodiff gives every derivative of a variational system exactly", "[chaos][jacobian][autodiff]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     const double tol = 50 * epsilon<T>();
     for_each_kind([&]<typename SD>(){
-        const Exact<SD, T> exact;
+        // At the point the solver was made at, then at another: the variational system makes the
+        // duals of the variables once, and moves them to each point
+        const auto other = make_var_state<SD, T>({-0.5, 0.3}, {0.8, -0.6});
         const auto check = [&](const auto& solver){
-            const auto [J_main, J_full, rhs] = derivatives_of<SD, T>(solver);
-            CHECK_THAT(max_matrix_error(J_main, exact.J, 2), IsAtMost(tol));
-            CHECK_THAT(max_matrix_error(J_full[0], exact.J, 2), IsAtMost(tol));
-            CHECK_THAT(max_matrix_error(J_full[1], exact.B, 2), IsAtMost(tol));
-            CHECK_THAT(max_error<SD>(rhs.main, exact.f), IsAtMost(tol));
-            CHECK_THAT(max_error<SD>(rhs.variation, exact.Jdq), IsAtMost(tol));
+            check_derivatives_at<SD, T>(solver, sample_point<SD, T>(), tol);
+            check_derivatives_at<SD, T>(solver, other, tol);
         };
         SECTION("through directional duals"){
             STATIC_REQUIRE(ode::chaos::VariationalOdeSys<T, SD, Nonlinear>::JP_MAIN == JacPolicy::Autodiff);

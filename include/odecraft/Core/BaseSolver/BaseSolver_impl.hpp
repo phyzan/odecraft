@@ -6,7 +6,6 @@
 #include <ostream>
 #include <stdexcept>
 #include <tuple>
-#include <utility>
 #include "BaseSolver_mem_impl.hpp"
 #include "odecraft/Core/Status.hpp"
 #include "odecraft/Toolkit/Tools.hpp"
@@ -31,11 +30,8 @@ void BaseSolver<Derived, T, SD, OdeType, SP>::jac(JacMat& out, const T& t, const
         return this->jac_approx(out, t, q);
     } else if constexpr (JP == JacPolicy::Autodiff){
         decltype(auto) out_duals = ydot_dual_scratch.get();
-        decltype(auto) dual_seeds = y_seed_scratch.get();
-
-        xdiff::set_seeds<value_t<T, SD>, typename SD::state_dtor>(dual_seeds, q);
-
-        ode_.Rhs(out_duals, t, dual_seeds);
+        set_variable_values<SD>(y_duals, q);
+        ode_.Rhs(out_duals, t, std::as_const(y_duals));
 
         // Row i of the Jacobian is the gradient of f_i, of the shape of the state
         SD::JD::for_each_row([](value_t<T, SD>& out_ij, const value_t<T, SD>& dfi_dxj){
@@ -485,10 +481,11 @@ BaseSolver<Derived, T, SD, OdeType, SP>::BaseSolver(OdeType ode, T t0, State q0,
     q_ics_(q0), q_old_(q0), q_new_(std::move(q0)),
     rtol_(std::move(rtol)), atol_(std::move(atol)), direction_(direction){
 
-        decltype(auto) ydot_duals = ydot_dual_scratch.get();
-        decltype(auto) y_seeds = y_seed_scratch.get();
-        SD::resize_like(ydot_duals, q_new_);
-        SD::state_dtor::resize_like(y_seeds, q_new_);
+        if constexpr (JP == JacPolicy::Autodiff){
+            decltype(auto) ydot_duals = ydot_dual_scratch.get();
+            SD::resize_like(ydot_duals, q_new_);
+            xdiff::set_variables<value_t<T, SD>, typename SD::state_dtor, 1>(y_duals, q_new_);
+        }
 
         if (abs(direction) != 1){
             throw std::runtime_error("The integration direction must be 1 or -1");

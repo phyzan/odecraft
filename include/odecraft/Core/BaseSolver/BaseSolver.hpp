@@ -180,12 +180,9 @@ public:
     using RealState = real_state_t<T, SD>;
     using RealRhs = real_rhs_t<T, SD>;
 
-    // What the Rhs writes when called on seeds
+    // What the Rhs writes when called on duals
     template<int Order>
     using DualRhs = dual_rhs_t<T, SD, Order>;
-
-    template<int Order>
-    using SeedState = seed_state_t<T, SD, Order>;
 
     static constexpr JacPolicy JP = getJacPolicy<T, SD, OdeType>();
     static constexpr SolverPolicy Policy = SP;
@@ -582,16 +579,19 @@ protected:
     // auto_step's trial point, ShowState and interpolate_until's current state); ydot1_scratch
     // and ydot2_scratch are rhs-states (jac_approx's evaluations, auto_step's f0 and f1,
     // ValidateICs' rhs), and so is ydot3_scratch (jac_approx's steps, when it makes them from
-    // atol); real_scratch is auto_step's scale; ydot_dual_scratch and
-    // y_seed_scratch are the autodiff Jacobian's dual rhs-state and seeded state.
+    // atol); real_scratch is auto_step's scale; ydot_dual_scratch is the autodiff Jacobian's
+    // dual rhs-state.
 
     worker_t<State>         y_scratch;
     worker_t<RhsState>      ydot1_scratch;
     worker_t<RhsState>      ydot2_scratch;
     worker_t<RhsState>      ydot3_scratch;
     worker_t<RealRhs>       real_scratch;
-    worker_t<DualRhs<1>>    ydot_dual_scratch;
-    worker_t<SeedState<1>>  y_seed_scratch;
+    [[no_unique_address]] detail::scratch_if<JP == JacPolicy::Autodiff, DualRhs<1>> ydot_dual_scratch;
+
+    // The duals of the variables of the state, which the autodiff Jacobian moves to each point:
+    // made once, at q0, so that only their values change
+    [[no_unique_address]] mutable detail::concrete_if<JP == JacPolicy::Autodiff, dual_state_t<T, SD, 1>> y_duals;
 
 private:
 

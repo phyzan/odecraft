@@ -98,7 +98,7 @@ sequence, so the definition no longer matches the declaration.
 */
 
 // Duals of the *main* system's width (N). These guard the non-templated Rhs/Jac,
-// which seed duals over the N original variables only.
+// whose duals differentiate with respect to the N original variables only.
 template<int Order, typename OdeType, typename T, typename SD>
 inline constexpr bool MainRhsSupportsDuals = supportsDualRhs<OdeType, Order, T, SD>;
 
@@ -125,17 +125,17 @@ concept MainRhsSupportsDirDuals =
 template<typename T, typename SD>
 using jac_dual_t = xdiff::Dual<dir_dual_t<T, SD>, typename SD::state_dtor, 1>;
 
-// What the main Rhs writes when called on the seeds below
+// A state of such duals, the variables of the main state, and the rhs-state the main Rhs writes from it
 template<typename T, typename SD>
-using jac_rhs_t = typename SD::rhs_dtor::template state_type<jac_dual_t<T, SD>>;
+using jac_state_t = typename SD::state_dtor::template state_type<jac_dual_t<T, SD>>;
 
 template<typename T, typename SD>
-using jac_seed_state_t = xdiff::SeedState<dir_dual_t<T, SD>, typename SD::state_dtor, 1>;
+using jac_rhs_t = typename SD::rhs_dtor::template state_type<jac_dual_t<T, SD>>;
 
 // Whether the main Rhs takes states of such duals
 template<typename OdeType, typename T, typename SD>
 concept MainRhsSupportsJacDuals =
-    requires(OdeType f, jac_rhs_t<T, SD>& out, T t, const jac_seed_state_t<T, SD>& q) {
+    requires(OdeType f, jac_rhs_t<T, SD>& out, T t, const jac_state_t<T, SD>& q) {
         { f.Rhs(out, t, q) } -> std::same_as<void>;
     };
 
@@ -216,14 +216,15 @@ private:
     worker_t<MainState> y_scratch_;                                              // finite differences: the shifted point,
     worker_t<MainRhsState> ydot1_scratch_, ydot2_scratch_;                       // and the evaluations around it
     worker_t<MainRhsState> col_scratch_;                                         // delta_J's column, jacmat_findiffs' steps
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_DIR || AD_JAC_DIR, detail::dir_state_t<T, SD>> y_dir_scratch_;
+    [[no_unique_address]] ::ode::detail::scratch_if<AD_DIR, detail::dir_state_t<T, SD>> y_dir_scratch_;
     [[no_unique_address]] ::ode::detail::scratch_if<AD_DIR, detail::dir_rhs_t<T, SD>> ydot_dir_scratch_;
     [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC_DIR, detail::jac_rhs_t<T, SD>> ydot_jac_scratch_;
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC_DIR, detail::jac_seed_state_t<T, SD>> y_jac_seed_scratch_;
     [[no_unique_address]] ::ode::detail::scratch_if<AD_RHS, dual_rhs_t<T, SD, 1>> ydot_dual1_scratch_;
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_RHS, seed_state_t<T, SD, 1>> y_seed1_scratch_;
     [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC, dual_rhs_t<T, SD, 2>> ydot_dual2_scratch_;
-    [[no_unique_address]] ::ode::detail::scratch_if<AD_JAC, seed_state_t<T, SD, 2>> y_seed2_scratch_;
+    // The duals of the variables of the main state, made once, at q0: only their values change
+    [[no_unique_address]] mutable ::ode::detail::concrete_if<AD_JAC_DIR, detail::jac_state_t<T, SD>> y_jac_duals_;
+    [[no_unique_address]] mutable ::ode::detail::concrete_if<AD_RHS, dual_state_t<T, SD, 1>> y_duals1_;
+    [[no_unique_address]] mutable ::ode::detail::concrete_if<AD_JAC, dual_state_t<T, SD, 2>> y_duals2_;
 };
 
 

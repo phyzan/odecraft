@@ -3,6 +3,7 @@
 #include "VariationalSolvers.hpp"
 #include "VariationalSolvers_mem_impl.hpp" // IWYU pragma: keep
 #include "odecraft/Toolkit/FinDiff.hpp"
+#include <utility>
 
 
 namespace ode::chaos{
@@ -13,29 +14,34 @@ template<typename T, typename SD, typename OdeType>
 VariationalOdeSys<T, SD, OdeType>::VariationalOdeSys(OdeType ode, const State& q0, const RealRhs& atol) : ode_(std::move(ode)), atol_(atol.main),
     y_scratch_(q0.main), ydot1_scratch_(rhs_like<SD>(q0.main)), ydot2_scratch_(rhs_like<SD>(q0.main)), col_scratch_(rhs_like<SD>(q0.main)) {
 
-    // The seeds and the inputs of duals are states, and what the main Rhs writes from them rhs-states
+    using S = value_t<T, SD>;
+
+    // The inputs of duals are states, and what the main Rhs writes from them rhs-states. The duals
+    // of the variables are made here, at q0, and moved to each point by their values alone
     if constexpr (AD_RHS){
         decltype(auto) duals = ydot_dual1_scratch_.get();
-        decltype(auto) seeds = y_seed1_scratch_.get();
         SD::resize_like(duals, q0.main);
-        SD::state_dtor::resize_like(seeds, q0.main);
-    }
-
-    if constexpr (AD_DIR || AD_JAC_DIR){
-        decltype(auto) dir_in = y_dir_scratch_.get();
-        SD::state_dtor::resize_like(dir_in, q0.main);
+        xdiff::set_variables<S, typename SD::state_dtor, 1>(y_duals1_, q0.main);
     }
 
     if constexpr (AD_DIR){
+        decltype(auto) dir_in = y_dir_scratch_.get();
         decltype(auto) dir_out = ydot_dir_scratch_.get();
+        SD::state_dtor::resize_like(dir_in, q0.main);
         SD::resize_like(dir_out, q0.main);
     }
 
     if constexpr (AD_JAC_DIR){
+        // The values of these variables are directional duals: made with no direction, which Jac sets
+        using D = detail::dir_dual_t<T, SD>;
         decltype(auto) duals = ydot_jac_scratch_.get();
-        decltype(auto) seeds = y_jac_seed_scratch_.get();
         SD::resize_like(duals, q0.main);
-        SD::state_dtor::resize_like(seeds, q0.main);
+        detail::dir_state_t<T, SD> q_dir{};
+        SD::state_dtor::resize_like(q_dir, q0.main);
+        SD::state_dtor::for_each([](D& q_dir_i, const S& q_i){
+            q_dir_i = D(q_i);
+        }, q_dir, q0.main);
+        xdiff::set_variables<D, typename SD::state_dtor, 1>(y_jac_duals_, q_dir);
     }
 
     if constexpr (JAC_RHS){
@@ -46,9 +52,8 @@ VariationalOdeSys<T, SD, OdeType>::VariationalOdeSys(OdeType ode, const State& q
 
     if constexpr (AD_JAC){
         decltype(auto) duals = ydot_dual2_scratch_.get();
-        decltype(auto) seeds = y_seed2_scratch_.get();
         SD::resize_like(duals, q0.main);
-        SD::state_dtor::resize_like(seeds, q0.main);
+        xdiff::set_variables<S, typename SD::state_dtor, 2>(y_duals2_, q0.main);
     }
 
     const char* err_msg = "Variational ODE systems that do not provide a Jacobian function for the main ODE system require a non-zero `atol` to compute the stepsize for finite differences";
@@ -100,9 +105,8 @@ inline void VariationalOdeSys<T, SD, OdeType>::Rhs(RhsState& out, const T& t, co
         // One main Rhs call with 1st order duals: f_i is the value of each, and (J*delta_q)_i
         // its gradient dotted with delta_q, without forming J
         decltype(auto) out_duals = ydot_dual1_scratch_.get();
-        decltype(auto) seeds = y_seed1_scratch_.get();
-        xdiff::set_seeds<S, typename SD::state_dtor>(seeds, q.main);
-        ode_.Rhs(out_duals, t, seeds);
+        set_variable_values<SD>(y_duals1_, q.main);
+        ode_.Rhs(out_duals, t, std::as_const(y_duals1_));
         SD::rhs_dtor::for_each([&q](S& f_i, S& df_i, const dual_t<T, SD, 1>& fi){
             f_i = fi.value();
             df_i = 0;
@@ -143,14 +147,12 @@ void VariationalOdeSys<T, SD, OdeType>::Jac(JacMat& out, const T& t, const State
         // along delta_q. The gradient of f_i holds row i of J in its values, and row i of
         // dJ/dq*delta_q in their derivatives: no second derivatives along other directions
         using D = detail::dir_dual_t<T, SD>;
-        decltype(auto) q_dir = y_dir_scratch_.get();
-        decltype(auto) seeds = y_jac_seed_scratch_.get();
         decltype(auto) out_duals = ydot_jac_scratch_.get();
-        mixed_for_each<SD>([](D& q_dir_i, const S& q_i, const S& dq_i){
-            q_dir_i = D(q_i, typename D::state_type{dq_i});
-        }, std::forward_as_tuple(q_dir, q.main), std::forward_as_tuple(q.variation));
-        xdiff::set_seeds<D, typename SD::state_dtor, 1>(seeds, q_dir);
-        ode_.Rhs(out_duals, t, seeds);
+        // The variables at q + eps*delta_q, whose values carry the derivative along delta_q
+        mixed_for_each<SD>([](detail::jac_dual_t<T, SD>& var_i, const S& q_i, const S& dq_i){
+            var_i.value() = D(q_i, typename D::state_type{dq_i});
+        }, std::forward_as_tuple(y_jac_duals_, q.main), std::forward_as_tuple(q.variation));
+        ode_.Rhs(out_duals, t, std::as_const(y_jac_duals_));
 
         const auto row_i = [](const detail::jac_dual_t<T, SD>& fi){
             return std::tie(fi.grad());
@@ -166,9 +168,8 @@ void VariationalOdeSys<T, SD, OdeType>::Jac(JacMat& out, const T& t, const State
         // One main Rhs call with 2nd order duals. The gradient of f_i holds row i of J in its
         // values, and row i of dJ/dq*delta_q in its own gradients, dotted with delta_q
         decltype(auto) out_duals = ydot_dual2_scratch_.get();
-        decltype(auto) seeds = y_seed2_scratch_.get();
-        xdiff::set_seeds<S, typename SD::state_dtor>(seeds, q.main);
-        ode_.Rhs(out_duals, t, seeds);
+        set_variable_values<SD>(y_duals2_, q.main);
+        ode_.Rhs(out_duals, t, std::as_const(y_duals2_));
 
         const auto row_i = [](const dual_t<T, SD, 2>& fi){
             return std::tie(fi.grad());
@@ -202,9 +203,8 @@ void VariationalOdeSys<T, SD, OdeType>::JacMain(MainJacMat& out, const T& t, con
         }
     } else if constexpr (JP_MAIN == JacPolicy::Autodiff){
         decltype(auto) out_duals = ydot_dual1_scratch_.get();
-        decltype(auto) seeds = y_seed1_scratch_.get();
-        xdiff::set_seeds<S, typename SD::state_dtor>(seeds, q);
-        ode_.Rhs(out_duals, t, seeds);
+        set_variable_values<SD>(y_duals1_, q);
+        ode_.Rhs(out_duals, t, std::as_const(y_duals1_));
 
         // Row i of the Jacobian is the gradient of f_i, of the shape of the state
         SD::JD::for_each_row([](S& out_ij, const S& dfi_dqj){
