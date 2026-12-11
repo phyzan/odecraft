@@ -27,9 +27,11 @@ struct StateDescriptor{
         Derived::for_each(std::forward<F>(f), std::forward<First>(proto), std::forward<Rest>(rest)...);
     }
 
-    template<typename F, typename V>
-    static bool all_true(F&& f, const state_type<V>& state){
-        return Derived::all_true(std::forward<F>(f), state);
+    // Whether f(proto_i, rest_i...) is true for every element i, as for_each visits them. It stops
+    // at the first false.
+    template<typename F, typename First, typename... Rest>
+    static bool all_true(F&& f, First&& proto, Rest&&... rest){
+        return Derived::all_true(std::forward<F>(f), std::forward<First>(proto), std::forward<Rest>(rest)...);
     }
 
     // Prints the state, in show_state
@@ -128,9 +130,11 @@ struct SystemDescriptor{
             Derived::JD::resize_like(J, ref);
         }
 
-        template<typename F, typename V>
-        static bool all_true(F&& f, const jacobian_matrix<V>& jacmat){
-            return Derived::JD::all_true(std::forward<F>(f), jacmat);
+        // Whether f(J_ij, rest_ij...) is true for every entry the jacobian_matrices hold, all of one
+        // shape. It stops at the first false.
+        template<typename F, typename First, typename... Rest>
+        static bool all_true(F&& f, First&& jacmat, Rest&&... rest){
+            return Derived::JD::all_true(std::forward<F>(f), std::forward<First>(jacmat), std::forward<Rest>(rest)...);
         }
 
         // ---- Filling a Jacobian ----

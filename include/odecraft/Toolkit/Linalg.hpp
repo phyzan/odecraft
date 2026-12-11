@@ -27,7 +27,7 @@ T rms_norm(const V& v, const real_rhs_t<T, SD>& scale){
     if constexpr (std::same_as<V, state_t<T, SD>>){
         mixed_for_each<SD>(add, std::forward_as_tuple(v), std::forward_as_tuple(scale));
     } else {
-        SD::rhs_dtor::for_each(add, v, scale);
+        for_each<typename SD::rhs_dtor>(add, v, scale);
     }
     return sqrt(norm2/n);
 }

@@ -11,6 +11,7 @@
 #include <polybox/polybox.hpp>
 #include <ndspan/ndspan.hpp>
 #include <lazex/lazex.hpp>
+#include "contract_helpers.hpp"
 
 
 #define ODECRAFT_LAMBDA(out, t, q) [=](auto& out, const auto& t, const auto& q) -> void 
@@ -416,7 +417,7 @@ inline bool isFastFinite(const T& value) {
 template<typename T, typename SD>
 bool all_are_finite(const state_t<T, SD>& state){
 #ifndef ODECRAFT_NO_NAN_CHECK
-    return SD::state_dtor::all_true([](const value_t<T, SD>& x){
+    return all_true<typename SD::state_dtor>([](const value_t<T, SD>& x){
         return isFastFinite(x);
     }, state);
 #else
@@ -427,7 +428,7 @@ bool all_are_finite(const state_t<T, SD>& state){
 template<typename T, typename SD>
 bool rhs_all_are_finite(const rhs_t<T, SD>& rhs){
 #ifndef ODECRAFT_NO_NAN_CHECK
-    return SD::rhs_dtor::all_true([](const value_t<T, SD>& x){
+    return all_true<typename SD::rhs_dtor>([](const value_t<T, SD>& x){
         return isFastFinite(x);
     }, rhs);
 #else
@@ -438,7 +439,7 @@ bool rhs_all_are_finite(const rhs_t<T, SD>& rhs){
 template<typename T, typename SD>
 bool jac_all_are_finite(const jacmat_t<T, SD>& J){
 #ifndef ODECRAFT_NO_NAN_CHECK
-    return SD::JD::all_true([](const value_t<T, SD>& x){
+    return all_true<typename SD::JD>([](const value_t<T, SD>& x){
         return isFastFinite(x);
     }, J);
 #else
@@ -449,7 +450,7 @@ bool jac_all_are_finite(const jacmat_t<T, SD>& J){
 template<typename T, typename SD>
 T max_elem(const real_rhs_t<T, SD>& err){
     T res{0};
-    SD::rhs_dtor::for_each([&res](const T& xi){
+    for_each<typename SD::rhs_dtor>([&res](const T& xi){
         if (xi > res){
             res = xi;
         }
@@ -469,25 +470,9 @@ std::string GetStr(Args&&... args) {
 // dst = src, element by element, for two states of the State Descriptor ST of the same shape
 template<typename ST, typename U>
 void copy_state(typename ST::template state_type<U>& dst, const typename ST::template state_type<U>& src){
-    ST::for_each([](U& xi, const U& si){
+    for_each<ST>([](U& xi, const U& si){
         xi = si;
     }, dst, src);
-}
-
-/**
- * @brief f(x_i..., z_i...) for each element i of the states x... and then the rhs-states z..., at
- *  least one of each, through SD::mixed_for_each with the first of each as its prototypes. E.g.
- *  y_new = y + h*k is mixed_for_each<SD>(g, std::forward_as_tuple(y_new, y), std::forward_as_tuple(k)).
- */
-template<typename SD, typename F, typename... X, typename... Z>
-void mixed_for_each(F&& f, std::tuple<X...> states, std::tuple<Z...> rhs_states){
-    static_assert(sizeof...(X) > 0 && sizeof...(Z) > 0, "mixed_for_each takes at least one state and one rhs-state");
-    std::apply([&f, &rhs_states](auto&& x0, auto&&... x){
-        std::apply([&](auto&& z0, auto&&... z){
-            SD::mixed_for_each(f, std::forward<decltype(x0)>(x0), std::forward<decltype(z0)>(z0),
-                std::forward_as_tuple(std::forward<decltype(x)>(x)...), std::forward_as_tuple(std::forward<decltype(z)>(z)...));
-        }, std::move(rhs_states));
-    }, std::move(states));
 }
 
 /**
@@ -496,7 +481,7 @@ void mixed_for_each(F&& f, std::tuple<X...> states, std::tuple<Z...> rhs_states)
  */
 template<typename SD, typename Duals, typename U>
 void set_variable_values(Duals& vars, const U& q){
-    SD::state_dtor::for_each([](auto& var, const auto& x){
+    for_each<typename SD::state_dtor>([](auto& var, const auto& x){
         var.value() = x;
     }, vars, q);
 }

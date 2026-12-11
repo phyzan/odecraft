@@ -65,7 +65,7 @@ double difference_accuracy(){
 template<typename SD, typename T, typename Rhs>
 T norm_of(const Rhs& v){
     T sum = 0;
-    SD::rhs_dtor::for_each([&sum](const auto& x){ sum += x * x; }, v);
+    ode::for_each<typename SD::rhs_dtor>([&sum](const auto& x){ sum += x * x; }, v);
     return sqrt(sum);
 }
 

@@ -183,14 +183,13 @@ void RegularVectorField<NDIM, AS_VIRTUAL>::to_coordinate_rates(double* out, cons
 
 template<int NDIM, bool AS_VIRTUAL>
 std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTUAL>::streamplot_data(double max_length, double ds, size_t density, double rtol, double atol, double min_step, double max_step, double stepsize, Steppers::Id method) const{
-    return streamplot_data_core(max_length, ds, density, rtol, atol, min_step, max_step, stepsize, method, std::make_index_sequence<NDIM>{});
+    return streamplot_data_core(max_length, ds, density, rtol, atol, min_step, max_step, stepsize, method);
 }
 
 
 
 template<int NDIM, bool AS_VIRTUAL>
-template<size_t... I>
-std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTUAL>::streamplot_data_core(double max_length, double ds, size_t density, double rtol, double atol, double min_step, double max_step, double stepsize, Steppers::Id method, std::index_sequence<I...>) const{
+std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTUAL>::streamplot_data_core(double max_length, double ds, size_t density, double rtol, double atol, double min_step, double max_step, double stepsize, Steppers::Id method) const{
     
     if (density <= 1){
         throw std::domain_error("Density must be greater than 1 in streamplot_data");
@@ -199,7 +198,7 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
     }
     
     using State = FieldState<NDIM>;
-    const size_t nd = this->ndim();
+    const int nd = this->ndim();
 
     // Every integration sets its own initial conditions through do_set_ics
     EventList<double, State> events{};
@@ -212,10 +211,10 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
         0.0, ::ode::interp::detail::uniform_state<NDIM>(nd, 0), ::ode::interp::detail::uniform_state<NDIM>(nd, rtol), ::ode::interp::detail::uniform_state<NDIM>(nd, atol), min_step, max_step, stepsize, +1, std::move(events));
 
     const auto& X = this->grid().data();
-    ndspan::Array1D<int, NDIM, InterpBase::ALLOC> N(this->ndim());
-    ndspan::Array1D<double, NDIM, InterpBase::ALLOC> L(this->ndim());
-    ndspan::Array1D<double, NDIM, InterpBase::ALLOC> Dx(this->ndim());
-    for (int axis=0; axis<this->ndim(); axis++){
+    ndspan::Array1D<int, NDIM, InterpBase::ALLOC> N(nd);
+    ndspan::Array1D<double, NDIM, InterpBase::ALLOC> L(nd);
+    ndspan::Array1D<double, NDIM, InterpBase::ALLOC> Dx(nd);
+    for (int axis=0; axis<nd; axis++){
         N[axis] = density;
         L[axis] = this->grid().length(axis);
         Dx[axis] = L[axis] / (N[axis] - 1);
@@ -224,13 +223,13 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
 
     int max_pts = int(max_length / ds) + 1; //per integration direction
 
-    ndspan::CArrayND<bool, NDIM> is_full(nullptr, N.data(), this->ndim());
-    ndspan::Array1D<std::vector<int>, NDIM, InterpBase::ALLOC> reached(this->ndim()); // reached[axis] = vector of reached indices along that axis
+    ndspan::CArrayND<bool, NDIM> is_full(nullptr, N.data(), nd);
+    ndspan::Array1D<std::vector<int>, NDIM, InterpBase::ALLOC> reached(nd); // reached[axis] = vector of reached indices along that axis
     is_full.fill(false);
 
     // Compute physical extents for each axis (angular extents scaled by representative radii)
-    ndspan::Array1D<double, NDIM, InterpBase::ALLOC> L_phys(this->ndim());
-    for (int axis=0; axis<this->ndim(); axis++){
+    ndspan::Array1D<double, NDIM, InterpBase::ALLOC> L_phys(nd);
+    for (int axis=0; axis<nd; axis++){
         L_phys[axis] = L[axis];
     }
     if (coord_type_ == CoordType::Polar){
@@ -244,43 +243,31 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
     }
     double min_length = 0.2 * (*std::min_element(L_phys.begin(), L_phys.end())); // minimum physical length of streamline to be kept
 
-    ndspan::Array1D<int, NDIM, InterpBase::ALLOC> i_start(this->ndim());
-    ndspan::Array1D<int, NDIM, InterpBase::ALLOC> i_curr(this->ndim());
+    ndspan::Array1D<int, NDIM, InterpBase::ALLOC> i_start(nd);
+    ndspan::Array1D<int, NDIM, InterpBase::ALLOC> i_curr(nd);
 
     auto GetIdx = [&](ndspan::Array1D<int, NDIM, InterpBase::ALLOC>& i, const double* x) XDIFF_LAMBDA_INLINE {
-        if constexpr (NDIM > 0){
-            ((i[I] = int(std::round((x[I] - X[I][0]) / Dx[I]))), ...);
-        }else{
-            for (int axis=0; axis<this->ndim(); axis++){
-                i[axis] = int(std::round((x[axis] - X[axis][0]) / Dx[axis]));
-            }
+        for (int axis=0; axis<nd; axis++){
+            i[axis] = int(std::round((x[axis] - X[axis][0]) / Dx[axis]));
         }
     };
 
-    ndspan::Array1D<int, NDIM, InterpBase::ALLOC> idx_aux(this->ndim());
+    ndspan::Array1D<int, NDIM, InterpBase::ALLOC> idx_aux(nd);
 
     auto InBounds = [&](const ndspan::Array1D<int, NDIM, InterpBase::ALLOC>& i) XDIFF_LAMBDA_INLINE {
-        if constexpr (NDIM > 0){
-            return ((i[I] >= 0 && i[I] < int(N[I])) && ...);
-        }else{
-            for (int axis=0; axis<this->ndim(); axis++){
-                if (i[axis] < 0 || i[axis] >= int(N[axis])){
-                    return false;
-                }
+        for (int axis=0; axis<nd; axis++){
+            if (i[axis] < 0 || i[axis] >= int(N[axis])){
+                return false;
             }
-            return true;
         }
+        return true;
     };
 
     auto IntegrateDirection = [&](pbox::Box<OdeRichSolver<double, FieldSD<NDIM>>>& rich_solver, double& s_total, double* const * x, int& n_steps_tot, const int direction) -> int {
         // x[I] are preallocated arrays of size max_pts + 1. x[I][0] = x0[I], so at each step, we write to x[I][step], starting from x[I][1]
-        ndspan::Array1D<double, NDIM, InterpBase::ALLOC> ics(this->ndim());
-        if constexpr (NDIM > 0){
-            ics = ndspan::Array1D<double, NDIM, InterpBase::ALLOC>{x[I][0]...};
-        }else{
-            for (int axis=0; axis<this->ndim(); axis++){
-                ics[axis] = x[axis][0];
-            }
+        ndspan::Array1D<double, NDIM, InterpBase::ALLOC> ics(nd);
+        for (int axis=0; axis<nd; axis++){
+            ics[axis] = x[axis][0];
         }
         
         assert(this->contains(ics.data()) && "Initial point out of bounds");
@@ -298,31 +285,18 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
             GetIdx(i_curr, q_new.data());
             n_steps++;
             n_steps_tot++;
-            if constexpr (NDIM > 0){
-                ((x[I][n_steps*direction] = q_new[I]), ...);
-                if (((i_curr[I] != i_start[I]) || ...) && InBounds(i_curr)){
-                    if(is_full(i_curr[I]...)){
-                        break;  // Stop if cell already occupied
-                    }
-                    // Mark cell and record it
-                    is_full(i_curr[I]...) = true;
-                    (reached[I].push_back(i_curr[I]), ...);
-                    ((i_start[I] = i_curr[I]), ...);
+            for (int axis=0; axis<nd; axis++){
+                x[axis][n_steps*direction] = q_new[axis];
+            }
+            if ((!std::equal(i_start.data(), i_start.data() + nd, i_curr.data())) && InBounds(i_curr)){
+                if(is_full.getElem(i_curr.data())){
+                    break;  // Stop if cell already occupied
                 }
-            }else{
-                for (int axis=0; axis<this->ndim(); axis++){
-                    x[axis][n_steps*direction] = q_new[axis];
-                }
-                if ((!std::equal(i_start.data(), i_start.data() + this->ndim(), i_curr.data())) && InBounds(i_curr)){
-                    if(is_full.getElem(i_curr.data())){
-                        break;  // Stop if cell already occupied
-                    }
-                    // Mark cell and record it
-                    is_full.getElem(i_curr.data()) = true;
-                    for (int axis=0; axis<this->ndim(); axis++){
-                        reached[axis].push_back(i_curr[axis]);
-                        i_start[axis] = i_curr[axis];
-                    }
+                // Mark cell and record it
+                is_full.getElem(i_curr.data()) = true;
+                for (int axis=0; axis<nd; axis++){
+                    reached[axis].push_back(i_curr[axis]);
+                    i_start[axis] = i_curr[axis];
                 }
             }
 
@@ -338,27 +312,17 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
 
     auto GetStreamline = [&](bool& success, ndspan::CArray2D<double, NDIM, 0>& worker_line, const double* x0) {
         assert( (worker_line.shape(1) == size_t(2*max_pts + 1)) && "Line array must have shape (2, 2*max_pts + 1)");
-        if constexpr (NDIM > 0) {
-            ((worker_line(I, max_pts) = x0[I]), ...);
-        }else{
-            for (int axis=0; axis<this->ndim(); axis++){
-                worker_line(axis, max_pts) = x0[axis];
-            }
+        for (int axis=0; axis<nd; axis++){
+            worker_line(axis, max_pts) = x0[axis];
         }
         
-
         int n_steps_tot = 0;
 
         double s_total = 0;
-        ndspan::Array1D<double*, NDIM, InterpBase::ALLOC> x(this->ndim());
-        if constexpr (NDIM > 0){
-            x = {worker_line.ptr(I, max_pts)...};
-            (reached[I].clear(), ...);
-        }else{
-            for (int axis=0; axis<this->ndim(); axis++){
-                x[axis] = worker_line.ptr(axis, max_pts);
-                reached[axis].clear();
-            }
+        ndspan::Array1D<double*, NDIM, InterpBase::ALLOC> x(nd);
+        for (int axis=0; axis<nd; axis++){
+            x[axis] = worker_line.ptr(axis, max_pts);
+            reached[axis].clear();
         }
 
         IntegrateDirection(solver, s_total, x.data(), n_steps_tot, +1);
@@ -367,47 +331,30 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
         // if the streamline is long enough and n_steps_tot  > 1, we keep it. Its points are the
         // n_steps_bwd ones behind the seed, the seed itself and the ones ahead of it: n_steps_tot + 1
         const int n_points = n_steps_tot + 1;
-        ndspan::Array1D<const double*, NDIM, InterpBase::ALLOC> x_line(this->ndim());
-        if constexpr (NDIM > 0){
-            x_line = {worker_line.ptr(I, max_pts - n_steps_bwd)...};
-        }else{
-            for (int axis=0; axis<this->ndim(); axis++){
-                x_line[axis] = worker_line.ptr(axis, max_pts - n_steps_bwd);
-            }
+        ndspan::Array1D<const double*, NDIM, InterpBase::ALLOC> x_line(nd);
+        for (int axis=0; axis<nd; axis++){
+            x_line[axis] = worker_line.ptr(axis, max_pts - n_steps_bwd);
         }
-        ndspan::CArray2D<double, NDIM, 0> true_line(this->ndim(), n_points);
+        ndspan::CArray2D<double, NDIM, 0> true_line(nd, n_points);
         if (s_total > min_length && n_steps_tot > 1){
-            if constexpr (NDIM > 0){
-                (std::copy(x_line[I], x_line[I] + n_points, true_line.ptr(I, 0)), ...);
-
-            }else{
-                for (int axis=0; axis<this->ndim(); axis++){
-                    std::copy(x_line[axis], x_line[axis] + n_points, true_line.ptr(axis, 0));
-                }
+            for (int axis=0; axis<nd; axis++){
+                std::copy(x_line[axis], x_line[axis] + n_points, true_line.ptr(axis, 0));
             }
 
             // Cells were already marked during integration - just mark the initial point
             GetIdx(i_start, x0);
             if (InBounds(i_start)){
-                if constexpr (NDIM > 0){
-                    is_full(i_start[I]...) = true;
-                }else{
-                    is_full.getElem(i_start.data()) = true;
-                }
+                is_full.getElem(i_start.data()) = true;
             }
             success = true;
         }else{
             // Failed streamline - unmark all cells marked during integration
             int r_size = reached[0].size();
             for (int k = 0; k < r_size; k++){
-                if constexpr (NDIM > 0){
-                    is_full(reached[I][k]...) = false;
-                }else{
-                    for (int axis=0; axis<this->ndim(); axis++){
-                        idx_aux[axis] = reached[axis][k];
-                    }
-                    is_full.getElem(idx_aux.data()) = false;
+                for (int axis=0; axis<nd; axis++){
+                    idx_aux[axis] = reached[axis][k];
                 }
+                is_full.getElem(idx_aux.data()) = false;
             }
             success = false;
         }
@@ -416,25 +363,14 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
 
     std::vector<ndspan::CArray2D<double, NDIM, 0>> streamlines;
     auto TryTrajectory = [&](ndspan::CArray2D<double, NDIM, 0>& worker_line, const ndspan::Array1D<int, NDIM, InterpBase::ALLOC>& idx) XDIFF_LAMBDA_INLINE {
-
-        if constexpr (NDIM > 0) {
-            if (((idx[I] < 0 || idx[I] >= int(N[I])) || ...)) {
+        for (int axis=0; axis<nd; axis++){
+            if (idx[axis] < 0 || idx[axis] >= int(N[axis])){
                 return;
             }
-        } else{
-            for (int axis=0; axis<this->ndim(); axis++){
-                if (idx[axis] < 0 || idx[axis] >= int(N[axis])){
-                    return;
-                }
-            }
         }
-        ndspan::Array1D<double, NDIM, InterpBase::ALLOC> x0(this->ndim());
-        if constexpr (NDIM > 0){
-            x0 = ndspan::Array1D<double, NDIM, InterpBase::ALLOC>{(X[I][0] + idx[I] * Dx[I])...};
-        }else{
-            for (int axis=0; axis<this->ndim(); axis++){
-                x0[axis] = X[axis][0] + idx[axis] * Dx[axis];
-            }
+        ndspan::Array1D<double, NDIM, InterpBase::ALLOC> x0(nd);
+        for (int axis=0; axis<nd; axis++){
+            x0[axis] = X[axis][0] + idx[axis] * Dx[axis];
         }
 
         assert(this->contains(x0.data()) && "Initial point out of bounds");
@@ -448,15 +384,15 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
     };
 
     // Seeding streamlines from edges working inwards (shell by shell):
-    ndspan::CArray2D<double, NDIM, 0> line(this->ndim(), 2*max_pts + 1);
+    ndspan::CArray2D<double, NDIM, 0> line(nd, 2*max_pts + 1);
 
     int min_N = *std::min_element(N.begin(), N.end());
     int max_shells = (min_N + 1) / 2;
 
     // Compute shell level: minimum distance to any boundary
-    auto shell_level = [&N, this](const ndspan::Array1D<int, NDIM, InterpBase::ALLOC>& idx) -> int {
+    auto shell_level = [&N, this, nd](const ndspan::Array1D<int, NDIM, InterpBase::ALLOC>& idx) -> int {
         int min_dist = std::numeric_limits<int>::max();
-        for (int d = 0; d < this->ndim(); d++) {
+        for (int d = 0; d < nd; d++) {
             int dist = std::min<int>(idx[d], N[d] - 1 - idx[d]);
             min_dist = std::min<int>(min_dist, dist);
         }
@@ -465,7 +401,7 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
 
     for (int shell = 0; shell < max_shells; shell++) {
         // Iterate over all grid points within the current shell's bounding box
-        ndspan::Array1D<int, NDIM, InterpBase::ALLOC> idx(this->ndim());
+        ndspan::Array1D<int, NDIM, InterpBase::ALLOC> idx(nd);
         idx.fill(shell);
         while (true) {
             // Only process points that are exactly on this shell boundary
@@ -475,7 +411,7 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
 
             // Increment multi-dimensional index
             int d = 0;
-            while (d < this->ndim()) {
+            while (d < nd) {
                 idx[d]++;
                 if (idx[d] < N[d] - shell) {
                     break;
@@ -483,7 +419,7 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
                 idx[d] = shell;
                 d++;
             }
-            if (d == this->ndim()) {break;} // All combinations exhausted
+            if (d == nd) {break;} // All combinations exhausted
         }
     }
 

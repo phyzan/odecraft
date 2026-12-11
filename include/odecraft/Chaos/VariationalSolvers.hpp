@@ -24,7 +24,7 @@ namespace detail{
 template<typename T, typename SD>
 T rhs_norm(const rhs_t<T, SD>& src){
     T norm_sqr{0};
-    SD::rhs_dtor::for_each([&norm_sqr](const value_t<T, SD>& x){
+    for_each<typename SD::rhs_dtor>([&norm_sqr](const value_t<T, SD>& x){
         norm_sqr += SD::norm_sqr(x);
     }, src);
     return sqrt(norm_sqr);
@@ -34,7 +34,7 @@ T rhs_norm(const rhs_t<T, SD>& src){
 template<typename T, typename SD>
 rhs_t<T, SD>& normalized(rhs_t<T, SD>& out, const rhs_t<T, SD>& src){
     T norm = rhs_norm<T, SD>(src);
-    SD::rhs_dtor::for_each([&norm](value_t<T, SD>& delta_x, const value_t<T, SD>& x){
+    for_each<typename SD::rhs_dtor>([&norm](value_t<T, SD>& delta_x, const value_t<T, SD>& x){
         delta_x = x / norm;
     }, out, src);
     return out;

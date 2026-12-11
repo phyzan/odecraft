@@ -41,14 +41,15 @@ struct VarST{
     template<typename F, typename First, typename... Rest>
     static void for_each(F&& f, First&& proto, Rest&&... rest){
         // Forwarding the state, then taking its member, keeps its constness and value category
-        MD::for_each(f, std::forward<First>(proto).main, std::forward<Rest>(rest).main...);
-        VD::for_each(f, std::forward<First>(proto).variation, std::forward<Rest>(rest).variation...);
+        ode::for_each<MD>(f, std::forward<First>(proto).main, std::forward<Rest>(rest).main...);
+        ode::for_each<VD>(f, std::forward<First>(proto).variation, std::forward<Rest>(rest).variation...);
     }
 
-    template<typename F, typename V>
-    static bool all_true(F&& f, const state_type<V>& state){
-        // if false for state.main, then it wont even check for state.variation
-        return MD::all_true(f, state.main) && VD::all_true(f, state.variation);
+    template<typename F, typename First, typename... Rest>
+    static bool all_true(F&& f, First&& proto, Rest&&... rest){
+        // if false for the main parts, then it wont even check the variations
+        return ode::all_true<MD>(f, std::forward<First>(proto).main, std::forward<Rest>(rest).main...)
+            && ode::all_true<VD>(f, std::forward<First>(proto).variation, std::forward<Rest>(rest).variation...);
     }
 
     template<typename V>
@@ -96,10 +97,10 @@ struct VarSD{
     static void mixed_for_each(F&& f, SP&& state_proto, RP&& rhs_proto, std::tuple<Q...> states, std::tuple<R...> rhs_states){
         std::apply([&](auto&&... q){
             std::apply([&](auto&&... r){
-                SD::mixed_for_each(f, std::forward<SP>(state_proto).main, std::forward<RP>(rhs_proto).main,
-                    std::forward_as_tuple(std::forward<decltype(q)>(q).main...),
-                    std::forward_as_tuple(std::forward<decltype(r)>(r).main...));
-                SD::rhs_dtor::for_each(f, std::forward<SP>(state_proto).variation, std::forward<decltype(q)>(q).variation...,
+                ode::mixed_for_each<SD>(f,
+                    std::forward_as_tuple(std::forward<SP>(state_proto).main, std::forward<decltype(q)>(q).main...),
+                    std::forward_as_tuple(std::forward<RP>(rhs_proto).main, std::forward<decltype(r)>(r).main...));
+                ode::for_each<typename SD::rhs_dtor>(f, std::forward<SP>(state_proto).variation, std::forward<decltype(q)>(q).variation...,
                     std::forward<RP>(rhs_proto).variation, std::forward<decltype(r)>(r).variation...);
             }, std::move(rhs_states));
         }, std::move(states));
@@ -131,9 +132,10 @@ struct VarSD{
             SD::JD::resize_like(J[1], ref.main);
         }
 
-        template<typename F, typename V>
-        static bool all_true(F&& f, const jacobian_matrix<V>& jacmat){
-            return SD::JD::all_true(f, jacmat[0]) && SD::JD::all_true(f, jacmat[1]);
+        // Block by block, both blocks of every matrix together
+        template<typename F, typename First, typename... Rest>
+        static bool all_true(F&& f, First&& jacmat, Rest&&... rest){
+            return ode::all_true<typename SD::JD>(f, jacmat[0], rest[0]...) && ode::all_true<typename SD::JD>(f, jacmat[1], rest[1]...);
         }
 
         // Only the columns by the elements of main: each is that column of both blocks,

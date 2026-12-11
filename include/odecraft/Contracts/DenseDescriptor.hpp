@@ -22,10 +22,10 @@ struct ArrayStateDescriptor{
         }
     }
 
-    template<typename F>
-    static bool all_true(F&& f, const auto& state){
-        for (const auto& s : state){
-            if (!f(s)){
+    template<typename F, typename U, typename... Rest>
+    static bool all_true(F&& f, U&& proto, Rest&&... rest){
+        for (size_t i = 0; i < proto.size(); i++){
+            if (!f(proto[i], rest[i]...)){
                 return false;
             }
         }
@@ -67,10 +67,11 @@ struct JacobianDescriptor{
         }
     }
 
-    template<typename F, typename V>
-    static bool all_true(F&& f, const jacobian_matrix<V>& J){
-        for (const V& Jij : J){
-            if (!f(Jij)){
+    template<typename F, typename First, typename... Rest>
+    static bool all_true(F&& f, First&& J, Rest&&... rest){
+        const size_t n = J.size();
+        for (size_t k = 0; k < n; ++k){
+            if (!f(J[k], rest[k]...)){
                 return false;
             }
         }

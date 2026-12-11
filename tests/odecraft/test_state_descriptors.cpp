@@ -26,7 +26,7 @@ TEMPLATE_TEST_CASE("State descriptors visit check and print their states", "[con
             const auto b = make_state<SD, T>({10, 20, 30});
 
             // The loop of the states walks several of them in lockstep, writing through the first
-            ST::for_each([](T& a_i, const T& b_i){ a_i += b_i; }, a, b);
+            ode::for_each<ST>([](T& a_i, const T& b_i){ a_i += b_i; }, a, b);
             CHECK(same_state<SD>(a, make_state<SD, T>({11, 22, 33})));
 
             // and the mixed loop takes the states, then the rhs-states
@@ -35,8 +35,8 @@ TEMPLATE_TEST_CASE("State descriptors visit check and print their states", "[con
                 std::forward_as_tuple(c, b), std::forward_as_tuple(make_rhs<SD, T>({1, 2, 3})));
             CHECK(same_state<SD>(c, make_state<SD, T>({11, 22, 33})));
 
-            CHECK(ST::all_true([](const T& x){ return x > 10; }, a));
-            CHECK_FALSE(ST::all_true([](const T& x){ return x > 11; }, a));
+            CHECK(ode::all_true<ST>([](const T& x){ return x > 10; }, a));
+            CHECK_FALSE(ode::all_true<ST>([](const T& x){ return x > 11; }, a));
             CHECK(to_double(SD::template norm_sqr<T>(T(-3))) == 9);
 
             state_t<T, SD> resized{};
@@ -69,7 +69,7 @@ TEMPLATE_TEST_CASE("Tensor descriptors keep the shape of their states", "[contra
     CHECK((resized.shape(0) == 2 && resized.shape(1) == 3));
 
     T sum = 0;
-    SD::state_dtor::for_each([&sum](const T& x){ sum += x; }, ref);
+    ode::for_each<typename SD::state_dtor>([&sum](const T& x){ sum += x; }, ref);
     CHECK(to_double(sum) == 6);
 }
 
@@ -124,7 +124,7 @@ TEMPLATE_TEST_CASE("The Jacobian descriptor solves and multiplies with its matri
                 CHECK_THAT(abs_error(M(1, 2), T(-3)), IsAtMost(tol));
                 JD::scale(M, T(2), M);
                 CHECK_THAT(abs_error(M(1, 2), T(-6)), IsAtMost(tol));
-                CHECK(JD::all_true([](const T& x){ return x <= 0; }, M));
+                CHECK(ode::all_true<JD>([](const T& x){ return x <= 0; }, M));
             }
             SECTION("lu_factor and lu_solve solve the system, in place too"){
                 typename JD::linalg::pivots_type piv{};
@@ -273,7 +273,7 @@ TEMPLATE_TEST_CASE("States and rhs-states of distinct types drive every stepper"
                 DYNAMIC_SECTION(Stepper::name){
                     // The state doubles at t = 2, by the mask of an event, which maps a state to a state
                     const auto doubling = [](State& out, const T& /*t*/, const State& q){
-                        SD::state_dtor::for_each([](T& out_i, const T& q_i){ out_i = 2*q_i; }, out, q);
+                        ode::for_each<typename SD::state_dtor>([](T& out_i, const T& q_i){ out_i = 2*q_i; }, out, q);
                     };
                     auto solver = make_solver<Stepper, SD>(Oscillator{}, T(0), Oscillator::at<SD>(T(0)), 1,
                         ode::make_event_list<T, State>(ode::make_periodic_event<T, State>("double", T(2), doubling)));

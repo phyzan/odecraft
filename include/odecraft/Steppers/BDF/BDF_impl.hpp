@@ -47,7 +47,7 @@ void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, con
     using S = value_t<T, SD>;
 
     // result = y + sum_j D[j+1] * p_j, where p_j = prod_{m <= j} (t - (t2 - h*m)) / (h*(1+m))
-    SD::state_dtor::for_each([](S& r_i){
+    for_each<typename SD::state_dtor>([](S& r_i){
         r_i = 0;
     }, result);
 
@@ -59,7 +59,7 @@ void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, con
         }, std::forward_as_tuple(result), std::forward_as_tuple(D[j+1]));
     }
 
-    SD::state_dtor::for_each([](S& r_i, const S& y_i){
+    for_each<typename SD::state_dtor>([](S& r_i, const S& y_i){
         r_i = y_i + r_i;
     }, result, D.y);
 }
@@ -91,7 +91,7 @@ BDF<T, SD, OdeType, SP, Derived>::BDF(OdeType ode, T t0, State q0, RealState rto
     const T rtol_floor = 100*std::numeric_limits<T>::epsilon();
     T rtol_min = inf<T>();
     [[maybe_unused]] bool zero_rtol = false; // only read for the warning
-    SD::state_dtor::for_each([&](const T& rtol_i){
+    for_each<typename SD::state_dtor>([&](const T& rtol_i){
         if (rtol_i == 0){
             zero_rtol = true;
             set_min(rtol_min, rtol_min, rtol_floor);
@@ -122,7 +122,7 @@ void BDF<T, SD, OdeType, SP, Derived>::ReAdjust(const State& new_vector) {
     Base::ReAdjust(new_vector);
     for (Differences& D : D_){
         for (RhsState& D_k : D.diffs){
-            SD::rhs_dtor::for_each([](S& d){
+            for_each<typename SD::rhs_dtor>([](S& d){
                 d = 0;
             }, D_k);
         }
@@ -130,7 +130,7 @@ void BDF<T, SD, OdeType, SP, Derived>::ReAdjust(const State& new_vector) {
     copy_state<typename SD::state_dtor>(D_[0].y, new_vector);
     this->rhs(D_[0][1], this->t(), new_vector);
     const T h = this->stepsize() * this->direction();
-    SD::rhs_dtor::for_each([&h](S& f_i){
+    for_each<typename SD::rhs_dtor>([&h](S& f_i){
         f_i *= h;
     }, D_[0][1]);
     this->jac(J_, this->t(), new_vector);
@@ -171,12 +171,12 @@ void BDF<T, SD, OdeType, SP, Derived>::reset_impl_alone(){
 
     for (Differences& D : D_){
         for (RhsState& D_k : D.diffs){
-            SD::rhs_dtor::for_each([](S& d){
+            for_each<typename SD::rhs_dtor>([](S& d){
                 d = 0;
             }, D_k);
         }
         copy_state<typename SD::state_dtor>(D.y, q0);
-        SD::rhs_dtor::for_each([&h0](S& D1_i, const S& f_i){
+        for_each<typename SD::rhs_dtor>([&h0](S& D1_i, const S& f_i){
             D1_i = f_i * h0;
         }, D[1], f);
     }
@@ -306,12 +306,12 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 
     Differences& D = D_[idx_D_];
 
-    SD::rhs_dtor::for_each([](S& D_p2, S& D_p1, const S& d_i){
+    for_each<typename SD::rhs_dtor>([](S& D_p2, S& D_p1, const S& d_i){
         D_p2 = d_i - D_p1;
         D_p1 = d_i;
     }, D[order_+2], D[order_+1], d);
     for (size_t i = order_; i > 0; --i) {
-        SD::rhs_dtor::for_each([](S& D_i, const S& D_i1){
+        for_each<typename SD::rhs_dtor>([](S& D_i, const S& D_i1){
             D_i += D_i1;
         }, D[i], D[i+1]);
     }
@@ -330,7 +330,7 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 
     if (order_ > 1){
         const cache_t<T> err_const = coefs_.ERR_CONST[order_-1];
-        SD::rhs_dtor::for_each([&err_const](S& error_i, const S& D_i){
+        for_each<typename SD::rhs_dtor>([&err_const](S& error_i, const S& D_i){
             error_i = err_const * D_i;
         }, work, D[order_]);
         error_norms[0] = rms_norm<SD, T>(work, scale);
@@ -340,7 +340,7 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 
     if (order_ < BDF_MAX_ORDER){
         const cache_t<T> err_const = coefs_.ERR_CONST[order_+1];
-        SD::rhs_dtor::for_each([&err_const](S& error_i, const S& D_i){
+        for_each<typename SD::rhs_dtor>([&err_const](S& error_i, const S& D_i){
             error_i = err_const * D_i;
         }, work, D[order_+2]);
         error_norms[2] = rms_norm<SD, T>(work, scale);
@@ -379,7 +379,7 @@ auto BDF<T, SD, OdeType, SP, Derived>::local_interp_impl() const{
 template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
 detail::NewtConv BDF<T, SD, OdeType, SP, Derived>::solve_bdf_system(State& y, const State& y_pred, RhsState& d, RhsState& work, const T& t_new, const T& c, const RhsState& psi, const RealRhs& scale){
     using S = value_t<T, SD>;
-    SD::rhs_dtor::for_each([](S& d_i){
+    for_each<typename SD::rhs_dtor>([](S& d_i){
         d_i = 0;
     }, d);
     copy_state<typename SD::state_dtor>(y, y_pred);
@@ -392,7 +392,7 @@ detail::NewtConv BDF<T, SD, OdeType, SP, Derived>::solve_bdf_system(State& y, co
     for (size_t k=0; k<NEWTON_MAXITER; k++){
         // work holds f(t_new, y), then the right hand side c*f - psi - d, then the correction dy
         this->rhs(work, t_new, y);
-        SD::rhs_dtor::for_each([&c](S& w_i, const S& psi_i, const S& d_i){
+        for_each<typename SD::rhs_dtor>([&c](S& w_i, const S& psi_i, const S& d_i){
             w_i = c * w_i - psi_i - d_i;
         }, work, psi, d);
         SD::JD::linalg::lu_solve(work, A_, piv_, work);
@@ -449,13 +449,13 @@ void BDF<T, SD, OdeType, SP, Derived>::change_D(const T& factor){
     // coefficients, sum to 0. So the solution stays, and the differences mix among themselves.
     copy_state<typename SD::state_dtor>(D_new.y, D.y);
     for (size_t i = 1; i < n; i++) {
-        SD::rhs_dtor::for_each([](S& out_j){
+        for_each<typename SD::rhs_dtor>([](S& out_j){
             out_j = 0;
         }, D_new[i]);
 
         for (size_t k = 1; k < n; k++) {
             const cache_t<T> r = RU_(k, i);
-            SD::rhs_dtor::for_each([&r](S& out_j, const S& D_kj){
+            for_each<typename SD::rhs_dtor>([&r](S& out_j, const S& D_kj){
                 out_j += r * D_kj;
             }, D_new[i], D[k]);
         }
@@ -470,11 +470,11 @@ void BDF<T, SD, OdeType, SP, Derived>::set_prediction(State& y) const{
     using S = value_t<T, SD>;
     const Differences& D = D_[idx_D_];
 
-    SD::state_dtor::for_each([](S& y_i){
+    for_each<typename SD::state_dtor>([](S& y_i){
         y_i = 0;
     }, y);
 
-    SD::state_dtor::for_each([](S& y_i, const S& D0_i){
+    for_each<typename SD::state_dtor>([](S& y_i, const S& D0_i){
         y_i += D0_i;
     }, y, D.y);
     for (size_t i=1; i < order_+1; i++){
@@ -490,12 +490,12 @@ void BDF<T, SD, OdeType, SP, Derived>::set_psi(RhsState& psi) const{
     const Differences& D = D_[idx_D_];
     const cache_t<T> a = coefs_.ALPHA[order_];
 
-    SD::rhs_dtor::for_each([](S& psi_i){
+    for_each<typename SD::rhs_dtor>([](S& psi_i){
         psi_i = 0;
     }, psi);
     for (size_t i=1; i<order_+1; i++){
         const cache_t<T> g = coefs_.GAMMA[i];
-        SD::rhs_dtor::for_each([&g, &a](S& psi_i, const S& D_i){
+        for_each<typename SD::rhs_dtor>([&g, &a](S& psi_i, const S& D_i){
             psi_i += D_i * g / a;
         }, psi, D[i]);
     }

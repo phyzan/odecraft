@@ -16,17 +16,17 @@ namespace odetest {
 
 namespace detail{
 
-// Whether x is a state of SD and not an rhs-state: all_true takes the states of its own kind only
+// Whether x is a state of SD and not an rhs-state
 template<typename SD, typename X>
-constexpr bool is_state = requires (const X& x){ SD::state_dtor::all_true([](const auto&){ return true; }, x); };
+constexpr bool is_state = ode::is_state_of<typename SD::state_dtor, X>;
 
 // f(x_i, y_i, ...) through state_dtor or rhs_dtor, whichever is the kind of x, y, ...
 template<typename SD, typename F, typename X0, typename... X>
 void for_each_component_of(F&& f, const X0& x0, const X&... x){
     if constexpr (is_state<SD, X0>){
-        SD::state_dtor::for_each(f, x0, x...);
+        ode::for_each<typename SD::state_dtor>(f, x0, x...);
     } else {
-        SD::rhs_dtor::for_each(f, x0, x...);
+        ode::for_each<typename SD::rhs_dtor>(f, x0, x...);
     }
 }
 

@@ -11,7 +11,7 @@ template<typename T, typename SD>
 real_state_t<T, SD> alloc_real_state(const state_t<T, SD>& proto){
     real_state_t<T, SD> real_state;
     SD::state_dtor::resize_like(real_state, proto);
-    SD::state_dtor::for_each([&](T& elem){
+    for_each<typename SD::state_dtor>([&](T& elem){
         elem = 0;
     }, real_state);
     return real_state;
@@ -21,7 +21,7 @@ template<typename T, typename SD>
 real_rhs_t<T, SD> alloc_real_rhs(const state_t<T, SD>& proto){
     real_rhs_t<T, SD> real_rhs;
     SD::resize_like(real_rhs, proto);
-    SD::rhs_dtor::for_each([&](T& elem){
+    for_each<typename SD::rhs_dtor>([&](T& elem){
         elem = 0;
     }, real_rhs);
     return real_rhs;

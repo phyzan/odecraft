@@ -38,7 +38,7 @@ VariationalOdeSys<T, SD, OdeType>::VariationalOdeSys(OdeType ode, const State& q
         SD::resize_like(duals, q0.main);
         detail::dir_state_t<T, SD> q_dir{};
         SD::state_dtor::resize_like(q_dir, q0.main);
-        SD::state_dtor::for_each([](D& q_dir_i, const S& q_i){
+        for_each<typename SD::state_dtor>([](D& q_dir_i, const S& q_i){
             q_dir_i = D(q_i);
         }, q_dir, q0.main);
         xdiff::set_variables<D, typename SD::state_dtor, 1>(y_jac_duals_, q_dir);
@@ -62,7 +62,7 @@ VariationalOdeSys<T, SD, OdeType>::VariationalOdeSys(OdeType ode, const State& q
     if constexpr (JP_MAIN == JacPolicy::Nullable){
         findiff_jac = (ode_.Jac == nullptr);
     }
-    if (findiff_jac && !SD::rhs_dtor::all_true([](const T& a){ return a != 0; }, atol_)){
+    if (findiff_jac && !all_true<typename SD::rhs_dtor>([](const T& a){ return a != 0; }, atol_)){
         throw std::runtime_error(err_msg);
     }
 }
@@ -97,7 +97,7 @@ inline void VariationalOdeSys<T, SD, OdeType>::Rhs(RhsState& out, const T& t, co
             q_dir_i = D(q_i, typename D::state_type{dq_i});
         }, std::forward_as_tuple(q_dir, q.main), std::forward_as_tuple(q.variation));
         ode_.Rhs(f_dir, t, q_dir);
-        SD::rhs_dtor::for_each([](S& f_i, S& df_i, const D& f_dir_i){
+        for_each<typename SD::rhs_dtor>([](S& f_i, S& df_i, const D& f_dir_i){
             f_i = f_dir_i.value();
             df_i = f_dir_i.grad()[0];
         }, out.main, out.variation, f_dir);
@@ -107,7 +107,7 @@ inline void VariationalOdeSys<T, SD, OdeType>::Rhs(RhsState& out, const T& t, co
         decltype(auto) out_duals = ydot_dual1_scratch_.get();
         set_variable_values<SD>(y_duals1_, q.main);
         ode_.Rhs(out_duals, t, std::as_const(y_duals1_));
-        SD::rhs_dtor::for_each([&q](S& f_i, S& df_i, const dual_t<T, SD, 1>& fi){
+        for_each<typename SD::rhs_dtor>([&q](S& f_i, S& df_i, const dual_t<T, SD, 1>& fi){
             f_i = fi.value();
             df_i = 0;
             mixed_for_each<SD>([&df_i](const S& dfi_dqj, const S& dq_j){
@@ -255,7 +255,7 @@ void VariationalOdeSys<T, SD, OdeType>::jvp_findiffs(MainRhsState& out, const T&
     }, std::forward_as_tuple(q.main), std::forward_as_tuple(q.variation, atol_));
 
     if (dq_sqr == 0){
-        SD::rhs_dtor::for_each([](S& out_i){
+        for_each<typename SD::rhs_dtor>([](S& out_i){
             out_i = 0;
         }, out);
         return;
@@ -276,7 +276,7 @@ void VariationalOdeSys<T, SD, OdeType>::jvp_findiffs(MainRhsState& out, const T&
     ode_.Rhs(ydot, t, y);
 
     const T two_h = 2*h;
-    SD::rhs_dtor::for_each([&two_h](S& out_i, const S& ydot_i){
+    for_each<typename SD::rhs_dtor>([&two_h](S& out_i, const S& ydot_i){
         out_i = (out_i - ydot_i) / two_h;
     }, out, ydot);
 }
@@ -314,7 +314,7 @@ void VariationalOdeSys<T, SD, OdeType>::delta_J(MainJacMat& mat, const T& t, con
 
     if (dq_sqr == 0){
         // J*delta_q is zero for every q, and so is its derivative
-        SD::rhs_dtor::for_each([](S& col_i){
+        for_each<typename SD::rhs_dtor>([](S& col_i){
             col_i = 0;
         }, col);
         SD::JD::for_each_column([](S& mat_ij, const S& col_i){
@@ -344,7 +344,7 @@ void VariationalOdeSys<T, SD, OdeType>::delta_J(MainJacMat& mat, const T& t, con
         ode_.Rhs(ydot1, t, y);
         yj = yj_plus - h_j;
         ode_.Rhs(ydot2, t, y);
-        SD::rhs_dtor::for_each([](S& col_i, const S& ydot1_i, const S& ydot2_i){
+        for_each<typename SD::rhs_dtor>([](S& col_i, const S& ydot1_i, const S& ydot2_i){
             col_i = ydot1_i - ydot2_i;
         }, col, ydot1, ydot2);
 
@@ -359,7 +359,7 @@ void VariationalOdeSys<T, SD, OdeType>::delta_J(MainJacMat& mat, const T& t, con
         ode_.Rhs(ydot2, t, y);
 
         const T four_h_eps = 4*h_j*eps;
-        SD::rhs_dtor::for_each([&four_h_eps](S& col_i, const S& ydot1_i, const S& ydot2_i){
+        for_each<typename SD::rhs_dtor>([&four_h_eps](S& col_i, const S& ydot1_i, const S& ydot2_i){
             col_i = (col_i - ydot1_i + ydot2_i) / four_h_eps;
         }, col, ydot1, ydot2);
 
@@ -452,7 +452,7 @@ void VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::Reset(){
 template<typename Stepper, typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
 bool VariationalSolver<Stepper, T, SD, OdeType, SP, Derived>::SetICs(T t0, State y0, T stepsize, int direction){
     // The norm of y0 must be non-zero
-    if (SD::rhs_dtor::all_true([](const value_t<T, SD>& v){
+    if (all_true<typename SD::rhs_dtor>([](const value_t<T, SD>& v){
         // value_t itself is not guaranteed to be comparable to T
         return SD::norm_sqr(v) == 0;
     }, y0.variation)){

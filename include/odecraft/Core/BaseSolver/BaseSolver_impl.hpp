@@ -214,7 +214,7 @@ T BaseSolver<Derived, T, SD, OdeType, SP>::auto_step(const T& t, const State& q)
     this->rhs(f1, t+h0*dir, y1);
 
     // f1 - f0, into f1: it is not used anymore below
-    SD::rhs_dtor::for_each([](value_t<T, SD>& f1_i, const value_t<T, SD>& f0_i){
+    for_each<typename SD::rhs_dtor>([](value_t<T, SD>& f1_i, const value_t<T, SD>& f0_i){
         f1_i -= f0_i;
     }, f1, f0);
     

@@ -97,10 +97,10 @@ struct TaggedDescriptor{
         for_each_component(f, std::forward<X>(x)...);
     }
 
-    template<typename F, typename S>
-    static bool all_true(F&& f, const state_type<S>& state){
-        for (const S& s : state){
-            if (!f(s)){
+    template<typename F, typename X0, typename... X>
+    static bool all_true(F&& f, X0&& x0, X&&... x){
+        for (size_t i = 0; i < x0.size(); ++i){
+            if (!f(x0[i], x[i]...)){
                 return false;
             }
         }
@@ -229,7 +229,7 @@ template<typename SD, typename T>
 real_state_t<T, SD> uniform_like(const state_t<T, SD>& like, const T& value){
     real_state_t<T, SD> out{};
     SD::state_dtor::resize_like(out, like);
-    SD::state_dtor::for_each([&value](T& out_i){ out_i = value; }, out);
+    ode::for_each<typename SD::state_dtor>([&value](T& out_i){ out_i = value; }, out);
     return out;
 }
 
@@ -239,7 +239,7 @@ template<typename SD, typename T>
 real_rhs_t<T, SD> uniform_rhs_like(const state_t<T, SD>& like, const T& value){
     real_rhs_t<T, SD> out{};
     SD::resize_like(out, like);
-    SD::rhs_dtor::for_each([&value](T& out_i){ out_i = value; }, out);
+    ode::for_each<typename SD::rhs_dtor>([&value](T& out_i){ out_i = value; }, out);
     return out;
 }
 

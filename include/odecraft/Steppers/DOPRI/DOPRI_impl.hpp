@@ -29,7 +29,7 @@ XDIFF_FORCEINLINE void rk_stage(State& r, const State& q, const T& h_, const std
 template<typename SD, typename Rhs, size_t NK, typename T, typename Tab, size_t... j>
 XDIFF_FORCEINLINE void rk_dot(Rhs& out, const T& h_, const std::array<Rhs, NK>& K, const Tab& D, size_t i, std::index_sequence<j...>){
     const cache_t<T> h = h_;
-    SD::rhs_dtor::for_each([&](auto& out_k, const auto&... K_jk){
+    for_each<typename SD::rhs_dtor>([&](auto& out_k, const auto&... K_jk){
         out_k = h * (... + (D(i, j) * K_jk));
     }, out, K[j]...);
 }
@@ -44,7 +44,7 @@ void rk_interp_matrix(
 
     // One pass per coefficient, which sums in a register rather than through coef_mat[j]
     for (size_t j=0; j < ORD; ++j){
-        SD::rhs_dtor::for_each([&P, &j](auto& coef_ji, const auto&... K_ki){
+        for_each<typename SD::rhs_dtor>([&P, &j](auto& coef_ji, const auto&... K_ki){
             coef_ji = (... + (P(k, j) * K_ki));
         }, coef_mat[j], K[k]...);
     }

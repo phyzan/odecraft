@@ -135,8 +135,9 @@ pbox::Box<ODE<double, FieldSD<NDIM>>> VectorField<Derived, NDIM, AS_VIRTUAL>::ge
                 OdeData{
                     [this](RhsState& out, double t, const State& q){
                         THIS->OdeFunc(out.data(), t, q.data());
-                    }},
-                    0.0, std::move(q0), std::move(rtol_state), std::move(atol_state), min_step, max_step, stepsize, direction, EventList<double, State>{}
+                    },
+                },
+                0.0, std::move(q0), std::move(rtol_state), std::move(atol_state), min_step, max_step, stepsize, direction, EventList<double, State>{}
                 );
         }
     });

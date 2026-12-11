@@ -563,7 +563,7 @@ void lin_interp(state_t<T, SD>& result, const T& t, const T& t1, const T& t2, co
     auto interval = t2 - t1;
     auto delta_t = t - t1;
 
-    SD::state_dtor::for_each([&interval, &delta_t](value_t<T, SD>& r_i, const value_t<T, SD>& y1_i, const value_t<T, SD>& y2_i){
+    for_each<typename SD::state_dtor>([&interval, &delta_t](value_t<T, SD>& r_i, const value_t<T, SD>& y1_i, const value_t<T, SD>& y2_i){
         r_i = y1_i + (y2_i - y1_i) / interval * delta_t;
     }, result, y1, y2);
 }
@@ -578,7 +578,7 @@ void coef_mat_interp(state_t<T, SD>& result, const T& t, const T& t1, const T& t
 
     using S = value_t<T, SD>;
 
-    SD::state_dtor::for_each([](S& r_i, const S& y1_i){
+    for_each<typename SD::state_dtor>([](S& r_i, const S& y1_i){
         r_i = y1_i;
     }, result, y1);
 
