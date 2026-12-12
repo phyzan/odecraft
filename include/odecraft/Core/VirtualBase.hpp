@@ -1,12 +1,12 @@
 #pragma once
 
-#include <odecraft/Interpolation/Univariate/StateInterp.hpp>
-#include <odecraft/Events/Events.hpp>
-#include <polybox/polybox.hpp>
-#include "SolverFactory.hpp"
-#include "Status.hpp"
 #include <ostream>
 #include <span>
+
+#include <odecraft/Interpolation/Univariate/StateInterp.hpp>
+
+#include "SolverFactory.hpp"
+#include "Status.hpp"
 
 namespace ode {
 

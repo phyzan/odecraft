@@ -1,8 +1,6 @@
 #pragma once
 
 #include "OdeInt_mem_impl.hpp" // IWYU pragma: keep
-#include <odecraft/Core/SolverFactory.hpp>
-#include "xdiff/utils/backend.hpp"
 
 
 namespace ode{

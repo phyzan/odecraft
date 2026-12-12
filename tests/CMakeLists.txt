@@ -54,20 +54,38 @@ FetchContent_Declare(Catch2
 )
 FetchContent_MakeAvailable(Catch2)
 
+#-------------------------------------------------------------------------------------------
+# mpreal, MPFR's header-only C++ wrapper, for the multiprecision tests: this exact release. It has
+# no CMakeLists of its own, so this only downloads it.
+
+FetchContent_Declare(mpreal
+    URL      https://github.com/advanpix/mpreal/archive/refs/tags/mpfrc%2B%2B-3.7.2.tar.gz
+    URL_HASH SHA256=5e31deda0809da078bff43eda7d1117545818f4704f97289c92c34b6f91c2923
+)
+FetchContent_MakeAvailable(mpreal)
+
+find_library(MPFR_LIBRARY mpfr REQUIRED)
+find_library(GMP_LIBRARY gmp REQUIRED)
+
+add_library(odecraft_test_mpreal INTERFACE)
+target_include_directories(odecraft_test_mpreal SYSTEM INTERFACE ${mpreal_SOURCE_DIR})
+target_link_libraries(odecraft_test_mpreal INTERFACE ${MPFR_LIBRARY} ${GMP_LIBRARY})
+
+# ode::crafted, built alongside for its tests, compiles against the same mpreal.h
+if(TARGET odecraft_crafted)
+    target_include_directories(odecraft_crafted SYSTEM PUBLIC ${mpreal_SOURCE_DIR})
+endif()
+
 # Catch.cmake ships in extras/ of the sources, and next to the package config once installed
 list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras" "${Catch2_DIR}")
 include(Catch)
-
-# The multiprecision tests use mpfr::mpreal, which needs MPFR and GMP
-find_library(MPFR_LIBRARY mpfr REQUIRED)
-find_library(GMP_LIBRARY gmp REQUIRED)
 
 #-------------------------------------------------------------------------------------------
 # What every test executable shares: the helpers in support/, Catch2's main and the flags.
 
 add_library(odecraft_test_common INTERFACE)
 target_include_directories(odecraft_test_common INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/support)
-target_link_libraries(odecraft_test_common INTERFACE Catch2::Catch2WithMain ${MPFR_LIBRARY} ${GMP_LIBRARY})
+target_link_libraries(odecraft_test_common INTERFACE Catch2::Catch2WithMain odecraft_test_mpreal)
 target_compile_features(odecraft_test_common INTERFACE cxx_std_20)
 target_compile_options(odecraft_test_common INTERFACE
     -Wall -Wextra -Wpedantic -Wshadow -Wno-unused-parameter

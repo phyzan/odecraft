@@ -7,8 +7,8 @@
  * Builds on the shared adaptive Runge-Kutta machinery in DOPRI.hpp.
  */
 
-#include "odecraft/Toolkit/Tools.hpp"
-#include "../DOPRI.hpp"
+#include <odecraft/Steppers/DOPRI/DOPRI.hpp>
+#include <odecraft/Core/RichSolver/RichBase.hpp>
 
 
 namespace ode {

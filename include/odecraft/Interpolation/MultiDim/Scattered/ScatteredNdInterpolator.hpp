@@ -1,9 +1,10 @@
 #pragma once
 
 
-#include "Delaunay.hpp"
-#include "../NdInterpolator.hpp"
+#include <odecraft/Interpolation/MultiDim/NdInterpolator.hpp>
 #include <odecraft/Interpolation/MultiDim/VectorFields/VectorFields.hpp>
+
+#include "Delaunay.hpp"
 
 namespace ode::interp::sci {
 

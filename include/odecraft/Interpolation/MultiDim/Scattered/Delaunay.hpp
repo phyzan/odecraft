@@ -1,8 +1,9 @@
 #pragma once
 
 #include <memory>
-#include <ndspan/ndspan.hpp>
+
 #include <odecraft/Toolkit/Scratch.hpp>
+#include <odecraft/Toolkit/Tools.hpp>
 
 namespace ode::interp::sci {
 

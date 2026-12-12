@@ -1,7 +1,8 @@
 #pragma once
 
-#include <odecraft/Core/RichSolver/RichBase.hpp>
 #include <cassert>
+
+#include <odecraft/Core/RichSolver/RichBase.hpp>
 
 namespace ode{
 

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "../DOPRI_impl.hpp"
+#include <odecraft/Steppers/DOPRI/DOPRI_impl.hpp>
+
 #include "RK45_DOPRI.hpp"
 
 namespace ode{

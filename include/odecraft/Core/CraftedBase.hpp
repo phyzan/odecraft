@@ -12,10 +12,9 @@
  */
 
 #include <odecraft/Events/CraftedEvents.hpp>
+
 #include "RichSolver/RichBase.hpp" // IWYU pragma: keep
 #include "BaseSolver/BaseSolver_mem_impl.hpp" // IWYU pragma: keep
-#include "VirtualBase.hpp"
-#include "SolverFactory.hpp"
 
 
 /**

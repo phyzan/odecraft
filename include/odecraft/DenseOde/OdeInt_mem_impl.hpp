@@ -1,11 +1,9 @@
 #pragma once
 
-#include "OdeInt.hpp"
-#include <odecraft/Core/SolverFactory.hpp>
-#include <odecraft/Core/VirtualBase.hpp>
-#include <odecraft/Events/Events.hpp>
 #include <algorithm>
 #include <utility>
+
+#include "OdeInt.hpp"
 
 
 namespace ode{

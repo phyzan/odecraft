@@ -1,8 +1,9 @@
 #pragma once
 
-#include "Grids.hpp"
-#include "../NdInterpolator.hpp"
+#include <odecraft/Interpolation/MultiDim/NdInterpolator.hpp>
 #include <odecraft/Interpolation/MultiDim/VectorFields/VectorFields.hpp>
+
+#include "Grids.hpp"
 
 namespace ode::interp::rgi {
 

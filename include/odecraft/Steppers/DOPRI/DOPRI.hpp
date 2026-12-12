@@ -9,7 +9,7 @@
  * RK23_DOPRI.hpp and RK45_DOPRI.hpp; this header carries nothing specific to either.
  */
 
-#include <odecraft/Core/RichSolver/RichBase.hpp>
+#include <odecraft/Toolkit/Tools.hpp>
 
 
 namespace ode::detail{

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "odecraft/Toolkit/Tools.hpp"
-#include "../DOPRI_impl.hpp"
+#include <odecraft/Steppers/DOPRI/DOPRI_impl.hpp>
+
 #include "DOP853.hpp"
 
 namespace ode{

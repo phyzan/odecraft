@@ -11,8 +11,8 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+
 #include <odecraft/Events/Events.hpp>
-#include <odecraft/Contracts/DenseDescriptor.hpp>
 
 
 /**

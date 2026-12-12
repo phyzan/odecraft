@@ -57,9 +57,9 @@ git submodule update --init --recursive
 ## Requirements
 - C++20 compatible compiler: GCC or Clang.
 - **qhull**, for Delaunay triangulation (scattered-data interpolation).
-- **mpfr** and **gmp** (optional). Their `C++` wrapper [mpreal](https://github.com/advanpix/mpreal) is bundled as a submodule.
+- **mpfr** and **gmp**, and their header-only `C++` wrapper [mpreal](https://github.com/advanpix/mpreal) (optional, see [below](#mpreal)).
 
-All three come as prebuilt packages:
+qhull, mpfr and gmp come as prebuilt packages:
 
 | Platform | Command |
 |---|---|
@@ -68,6 +68,18 @@ All three come as prebuilt packages:
 | Arch | `sudo pacman -S qhull mpfr gmp` |
 | macOS (Homebrew) | `brew install qhull mpfr gmp` |
 | Windows (MSYS2, UCRT64 shell) | `pacman -S mingw-w64-ucrt-x86_64-qhull mingw-w64-ucrt-x86_64-mpfr mingw-w64-ucrt-x86_64-gmp` |
+
+### mpreal
+
+The header-only interface (`<odecraft/odecraft.hpp>`, `odecraft::odecraft`) never includes mpreal, so it builds without it: to use `mpfr::mpreal` as a scalar type, include `mpreal.h` and link MPFR and GMP in your own project. The pre-compiled `ode::crafted` library does need it, as its `mpreal_t` is built on it: it expects `mpreal.h` on the system include path, and links MPFR and GMP itself. The test suite downloads its own copy, so it needs no install.
+
+It is a single header, so you can install it system-wide from its repository (version 3.7.2):
+
+```bash
+sudo curl -fsSL -o /usr/local/include/mpreal.h https://raw.githubusercontent.com/advanpix/mpreal/mpfrc++-3.7.2/mpreal.h
+```
+
+On Debian/Ubuntu it is also packaged, as `sudo apt install libmpfrc++-dev`. On Windows (MSYS2), download it into `/ucrt64/include` instead. To keep it elsewhere, add its directory in your own CMakeLists: `target_include_directories(odecraft_crafted SYSTEM PUBLIC /path/to/dir)`.
 
 # Linking headers via CMake
 

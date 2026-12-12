@@ -1,6 +1,5 @@
 #pragma once
 
-#include "odecraft/Toolkit/Tools.hpp"
 #include "Euler.hpp"
 
 namespace ode{

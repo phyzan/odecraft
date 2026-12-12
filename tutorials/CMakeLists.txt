@@ -75,8 +75,8 @@ foreach(tutorial_src IN LISTS ODECRAFT_TUTORIAL_SOURCES)
     target_compile_options(${tutorial_name} PRIVATE ${ODECRAFT_TUTORIAL_COMPILE_OPTIONS})
 endforeach()
 
-# ArbitraryPrecision runs the solvers on mpfr::mpreal, so it also links the MPFR/GMP libraries
-# (odecraft::odecraft already provides the vendored mpreal.h).
+# ArbitraryPrecision runs the solvers on mpfr::mpreal, which the header-only odecraft::odecraft
+# does not carry: it uses the system-wide mpreal.h (see the README) and links MPFR and GMP itself.
 if(TARGET ArbitraryPrecision)
     find_library(MPFR_LIBRARY mpfr REQUIRED)
     find_library(GMP_LIBRARY gmp REQUIRED)

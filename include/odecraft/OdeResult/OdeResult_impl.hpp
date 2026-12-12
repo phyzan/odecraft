@@ -1,8 +1,8 @@
 #pragma once
 
-#include <odecraft/Core/Status.hpp>
-#include "OdeResult.hpp"
 #include <sstream>
+
+#include "OdeResult.hpp"
 
 namespace ode{
 

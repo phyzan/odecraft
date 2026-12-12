@@ -1,9 +1,10 @@
 #pragma once
 
-#include "odecraft/Toolkit/Tools.hpp"
 #include <tuple>
 #include <type_traits>
 #include <utility>
+
+#include <odecraft/Toolkit/Tools.hpp>
 
 namespace ode::contracts{
 

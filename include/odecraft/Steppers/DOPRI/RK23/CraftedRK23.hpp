@@ -6,6 +6,7 @@
  */
 
 #include <odecraft/Core/CraftedBase.hpp>
+
 #include "RK23_DOPRI.hpp"
 
 

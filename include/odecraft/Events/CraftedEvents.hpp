@@ -12,7 +12,7 @@
  */
 
 #include <odecraft/Interpolation/Univariate/CraftedStateInterp.hpp>
-#include "Events.hpp"
+
 #include "Events_mem_impl.hpp" // IWYU pragma: keep
 
 

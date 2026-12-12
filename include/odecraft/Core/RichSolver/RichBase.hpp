@@ -16,8 +16,9 @@
  * - Automatic handling of state discontinuities at events
  */
 
-#include <odecraft/Core/BaseSolver/BaseSolver.hpp>
 #include <ostream>
+
+#include <odecraft/Core/BaseSolver/BaseSolver.hpp>
 
 
 // Befriends the solver bases, which call the protected overrides of the class it is used in.

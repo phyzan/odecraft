@@ -18,12 +18,19 @@
  * interface via <odecraft/odecraft.hpp>, which is unaffected by this header.
  */
 
-#include "Tools.hpp"
-#include "ndspan/core/layoutmap.hpp"
+// Without mpreal.h, a plain #error rather than the failing #include: a missing include is a fatal
+// error, after which every later #include is skipped, and tools like clangd then parse the rest of
+// the translation unit half-empty (clangd crashed on it).
+#if __has_include(<mpreal.h>)
+#include <lazex/apps/lazex_mpreal.hpp>
+#else
+#error "ode::crafted needs mpreal.h, the C++ wrapper of MPFR, on the include path: see the README"
+#endif
 #include <odecraft/Contracts/DenseDescriptor.hpp>
 #include <odecraft/Chaos/VariationalContract.hpp>
-#include <lazex/apps/lazex_mpreal.hpp>
 
+#include "Roots.hpp"
+#include "Vector.hpp"
 
 
 #define ODECRAFT_FOR_EACH_SCALAR(MACRO, ...)                    \

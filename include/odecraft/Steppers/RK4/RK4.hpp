@@ -1,7 +1,6 @@
 #pragma once
 
 
-#include "odecraft/Core/SolverFactory.hpp"
 #include <odecraft/Core/RichSolver/RichBase.hpp>
 
 namespace ode{

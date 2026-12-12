@@ -1,13 +1,12 @@
 #pragma once
 
 
-#include "Delaunay.hpp"
-#include <odecraft/Toolkit/Tools.hpp>
-#include <odecraft/Toolkit/Linalg.hpp>
-
 extern "C" {
 #include <libqhull_r/qhull_ra.h>
 }
+#include <odecraft/Toolkit/Linalg.hpp>
+
+#include "Delaunay.hpp"
 
 namespace ode::interp::sci{
 

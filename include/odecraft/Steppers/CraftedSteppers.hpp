@@ -8,7 +8,6 @@
  * complete, since each one's constructor and vtable already live in its own unit.
  */
 
-#include <odecraft/Core/CraftedBase.hpp>
 #include "Euler/CraftedEuler.hpp" // IWYU pragma: keep
 #include "RK4/CraftedRK4.hpp" // IWYU pragma: keep
 #include "DOPRI/RK23/CraftedRK23.hpp" // IWYU pragma: keep

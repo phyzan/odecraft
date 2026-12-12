@@ -2,8 +2,7 @@
 
 #include <tuple>
 
-
-#include <odecraft/Toolkit/Toolkit.hpp>
+#include <odecraft/Toolkit/Tools.hpp>
 
 
 namespace ode::contracts{

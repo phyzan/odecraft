@@ -25,12 +25,8 @@
  */
 
 #include <odecraft/DenseOde/CraftedODE.hpp>
-#include "NdInterpolator.hpp"
-#include "VectorFields/VectorFields.hpp"
-#include <odecraft/Interpolation/Univariate/StateInterp.hpp>
-#include "Regular/Grids.hpp"
+
 #include "Regular/RegularGridInterpolator.hpp"
-#include "Scattered/Delaunay.hpp"
 #include "Scattered/ScatteredNdInterpolator.hpp"
 
 

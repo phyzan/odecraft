@@ -1,8 +1,8 @@
 #pragma once
 
-#include "odecraft/Toolkit/Tools.hpp"
-#include "StateInterp.hpp"
 #include <stdexcept>
+
+#include "StateInterp.hpp"
 
 
 namespace ode::interp::uni {

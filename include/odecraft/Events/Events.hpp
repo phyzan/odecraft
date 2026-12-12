@@ -18,7 +18,9 @@
  * - EventView<T>: View into detected events at a time point
  */
 
-#include <odecraft/Toolkit/Toolkit.hpp>
+#include <odecraft/Toolkit/Scratch.hpp>
+#include <odecraft/Toolkit/Tools.hpp>
+#include <odecraft/Toolkit/Vector.hpp>
 
 namespace ode {
 

@@ -2,15 +2,17 @@
 
 
 #include <chrono>
-#include <functional>
 #include <cmath>
+#include <functional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+
 #include <xdiff/xdiff.hpp>
 #include <polybox/polybox.hpp>
 #include <ndspan/ndspan.hpp>
 #include <lazex/lazex.hpp>
+
 #include "contract_helpers.hpp"
 
 

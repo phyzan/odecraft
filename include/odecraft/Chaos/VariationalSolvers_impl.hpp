@@ -1,9 +1,8 @@
 #pragma once
 
-#include "VariationalSolvers.hpp"
-#include "VariationalSolvers_mem_impl.hpp" // IWYU pragma: keep
-#include "odecraft/Toolkit/FinDiff.hpp"
 #include <utility>
+
+#include "VariationalSolvers_mem_impl.hpp" // IWYU pragma: keep
 
 
 namespace ode::chaos{

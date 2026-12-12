@@ -10,7 +10,7 @@
 
 #include <odecraft/Steppers/CraftedSteppers.hpp>
 #include <odecraft/OdeResult/CraftedOdeResult.hpp>
-#include "OdeInt.hpp"
+
 #include "OdeInt_mem_impl.hpp" // IWYU pragma: keep
 
 

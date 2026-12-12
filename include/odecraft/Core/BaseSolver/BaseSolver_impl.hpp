@@ -1,16 +1,10 @@
 #pragma once
 
-
-#include <odecraft/Toolkit/FinDiff.hpp>
-#include <odecraft/Toolkit/Toolkit.hpp>
 #include <ostream>
 #include <stdexcept>
 #include <tuple>
-#include "BaseSolver_mem_impl.hpp"
-#include "odecraft/Core/Status.hpp"
-#include "odecraft/Toolkit/Tools.hpp"
-#include "xdiff/dual/dual_decls.hpp"
 
+#include "BaseSolver_mem_impl.hpp"
 
 namespace ode{
 

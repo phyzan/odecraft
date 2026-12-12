@@ -1,8 +1,7 @@
 #pragma once
 
 
-#include "ndspan/core/layoutmap.hpp"
-#include "odecraft/Contracts/DenseDescriptor.hpp"
+#include <odecraft/Contracts/DenseDescriptor.hpp>
 #include <odecraft/DenseOde/OdeInt.hpp>
 #include <odecraft/Steppers/Steppers.hpp>
 

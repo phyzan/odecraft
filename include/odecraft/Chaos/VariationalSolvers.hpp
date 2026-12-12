@@ -1,15 +1,10 @@
 #pragma once
 
-#include "odecraft/Core/SolverFactory.hpp"
-#include <odecraft/Events/Events.hpp>
 #include <odecraft/DenseOde/OdeInt.hpp>
-#include <odecraft/Core/VirtualBase.hpp>
-#include <odecraft/Core/VirtualTraits.hpp>
-#include <odecraft/Steppers/Steppers.hpp>
-#include <odecraft/Toolkit/Toolkit.hpp>
+#include <odecraft/Core/RichSolver/RichBase.hpp>
+
 #include "VariationalContract.hpp"
-#include "odecraft/Toolkit/Tools.hpp"
-#include <odecraft/Contracts/DenseDescriptor.hpp>
+
 
 namespace ode::chaos {
 

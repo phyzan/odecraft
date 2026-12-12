@@ -1,7 +1,8 @@
 #pragma once
 
-#include "VariationalSolvers.hpp"
 #include <odecraft/DenseOde/OdeInt_mem_impl.hpp>
+
+#include "VariationalSolvers.hpp"
 
 
 namespace ode::chaos{

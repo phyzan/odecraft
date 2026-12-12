@@ -1,7 +1,6 @@
 #pragma once
 
 #include "RegularGridInterpolator.hpp"
-#include <odecraft/Core/VirtualBase.hpp>
 
 
 namespace ode::interp::rgi{

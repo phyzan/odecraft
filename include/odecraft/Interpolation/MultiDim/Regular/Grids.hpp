@@ -1,6 +1,6 @@
 #pragma once
 
-#include <ndspan/ndspan.hpp>
+#include <odecraft/Toolkit/Tools.hpp>
 
 namespace ode::interp::rgi{
 

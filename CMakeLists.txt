@@ -36,7 +36,6 @@ target_link_libraries(odecraft_qhull INTERFACE ${ODECRAFT_QHULL_LIBRARY})
 add_library(odecraft INTERFACE)
 add_library(odecraft::odecraft ALIAS odecraft)
 target_include_directories(odecraft INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_include_directories(odecraft SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/external/mpreal)  # vendored mpreal.h
 target_compile_features(odecraft INTERFACE cxx_std_20)
 target_link_libraries(odecraft INTERFACE xdiff odecraft_ndspan odecraft_polybox odecraft_qhull)
 target_compile_definitions(odecraft INTERFACE
@@ -51,6 +50,12 @@ target_compile_definitions(odecraft INTERFACE
 # compiling each header on its own (not built by default) gives compile_commands.json its entries.
 if(PROJECT_IS_TOP_LEVEL AND NOT ODECRAFT_BUILD_CRAFTED)
     file(GLOB_RECURSE ODECRAFT_HEADERS CONFIGURE_DEPENDS include/*.hpp)
+    # The Crafted headers include mpreal.h: checked only when the system has it
+    include(CheckIncludeFileCXX)
+    check_include_file_cxx(mpreal.h ODECRAFT_HAVE_MPREAL)
+    if(NOT ODECRAFT_HAVE_MPREAL)
+        list(FILTER ODECRAFT_HEADERS EXCLUDE REGEX "/Crafted[^/]*\\.hpp$")
+    endif()
     target_sources(odecraft INTERFACE FILE_SET HEADERS BASE_DIRS include FILES ${ODECRAFT_HEADERS})
     set_target_properties(odecraft PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
 endif()
@@ -97,7 +102,8 @@ if(ODECRAFT_BUILD_CRAFTED)
     # Linked into shared objects such as Python extension modules
     set_target_properties(odecraft_crafted PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-    # Also compiled for mpfr::mpreal, so it links the MPFR and GMP system libraries.
+    # Also compiled for mpfr::mpreal: its mpreal.h is expected on the system include path (see the
+    # README), and it links the MPFR and GMP system libraries that its own code calls.
     find_library(MPFR_LIBRARY mpfr REQUIRED)
     find_library(GMP_LIBRARY gmp REQUIRED)
 
