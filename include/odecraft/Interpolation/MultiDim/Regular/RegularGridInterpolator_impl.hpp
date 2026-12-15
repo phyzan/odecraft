@@ -202,11 +202,13 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
     // Every integration sets its own initial conditions through do_set_ics
     EventList<double, State> events{};
     pbox::Box<OdeRichSolver<double, FieldSD<NDIM>>> solver = Steppers::make<UtilPolicy::RichVirtual, FieldSD<NDIM>>(method,
-        OdeData{
+        define_ode_system<double, FieldSD<NDIM>>(
             [this](State& out, double t, const State& q){
                 RegularVectorField::OdeFuncNorm(out.data(), t, q.data());
             },
-        },
+            // The finite differences of the implicit steppers count a coordinate below atol as zero
+            ::ode::interp::detail::uniform_state<NDIM>(nd, atol)
+        ),
         0.0, ::ode::interp::detail::uniform_state<NDIM>(nd, 0), ::ode::interp::detail::uniform_state<NDIM>(nd, rtol), ::ode::interp::detail::uniform_state<NDIM>(nd, atol), min_step, max_step, stepsize, +1, std::move(events));
 
     const auto& X = this->grid().data();

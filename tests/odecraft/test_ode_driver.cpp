@@ -21,7 +21,7 @@ template<typename Stepper, typename SD, typename T>
 Driver<SD, T> oscillator_driver(const T& t0, int dir = 1, ode::EventList<T, state_t<T, SD>> events = {}){
     const Settings<T> s = settings<Stepper, T>();
     const auto q0 = Oscillator::at<SD>(t0);
-    return Driver<SD, T>(Stepper{}, Oscillator{}, t0, q0, uniform_like<SD, T>(q0, s.rtol), uniform_rhs_like<SD, T>(q0, s.atol),
+    return Driver<SD, T>(Stepper{}, as_system<SD, T>(Oscillator{}, q0), t0, q0, uniform_like<SD, T>(q0, s.rtol), uniform_like<SD, T>(q0, s.atol),
         T(0), T(0), s.stepsize, dir, std::move(events));
 }
 
@@ -125,8 +125,8 @@ TEMPLATE_TEST_CASE("A driver takes over a running solver and goes on from where 
     using SD = StaticSize<2>;
     const Settings<T> s = settings<tags::RK45, T>();
     const auto q0 = Oscillator::at<SD>(T(0));
-    auto solver = ode::make_solver<ode::UtilPolicy::RichVirtual, SD>(tags::RK45{}, Oscillator{}, T(0), q0,
-        uniform_like<SD, T>(q0, s.rtol), uniform_rhs_like<SD, T>(q0, s.atol), T(0), T(0), s.stepsize, 1, zero_and_tick<SD, T>());
+    auto solver = ode::make_solver<ode::UtilPolicy::RichVirtual, SD>(tags::RK45{}, as_system<SD, T>(Oscillator{}, q0), T(0), q0,
+        uniform_like<SD, T>(q0, s.rtol), uniform_like<SD, T>(q0, s.atol), T(0), T(0), s.stepsize, 1, zero_and_tick<SD, T>());
     REQUIRE(solver->do_advance_until(T(2.5)));
 
     Driver<SD, T> driver(std::move(solver));
@@ -220,7 +220,7 @@ TEMPLATE_TEST_CASE("The driver records every event of a step and the state each 
         // moving x back by one, after which the solver goes on from x = -0.4
         const auto q0 = make_state<SD, T>({0, 0});
         const auto loose = uniform_tolerances<SD, T>(q0, T(1));
-        Driver<SD, T> driver(tags::RK45{}, UniformMotion{}, T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), 1, ode::make_event_list<T, State>(
+        Driver<SD, T> driver(tags::RK45{}, as_system<SD, T>(UniformMotion{}, q0), T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), 1, ode::make_event_list<T, State>(
             ode::make_precise_event<T, State>("x = 0.2", [](const T&, const State& q) -> T { return q[0] - T(0.2); }, T(0)),
             ode::make_precise_event<T, State>("x = 0.4", [](const T&, const State& q) -> T { return q[0] - T(0.4); }, T(0)),
             ode::make_precise_event<T, State>("back", [](const T&, const State& q) -> T { return q[0] - T(0.6); }, T(0), 0,
@@ -322,7 +322,7 @@ TEMPLATE_TEST_CASE("A driver whose solver died integrates no more", "[ode-driver
     using SD = StaticSize<2>;
     const auto q0 = Oscillator::at<SD>(T(0));
     const auto tol = uniform_tolerances<SD, T>(q0, T(1e-6));
-    Driver<SD, T> driver(tags::RK45{}, PoisonedOscillator{.t_fail = 0.5}, T(0), q0, tol.rtol, tol.atol);
+    Driver<SD, T> driver(tags::RK45{}, as_system<SD, T>(PoisonedOscillator{.t_fail = 0.5}, q0), T(0), q0, tol.rtol, tol.atol);
 
     ode::OdeResult<T, SD> result;
     CHECK_FALSE(driver.integrate_until(&result, T(2)));
@@ -411,7 +411,7 @@ TEMPLATE_TEST_CASE("The driver evaluates its system", "[ode-driver]", ODECRAFT_T
     Oscillator::jacobian<SD, T>(exact);
     driver.Jac(J, T(0), q);
     CHECK_THAT(max_matrix_error(J, exact, 2), IsAtMost(10 * epsilon<T>()));
-    driver.Jac(J, T(0), q, uniform_rhs_like<SD, T>(q, T(1e-3)));
+    driver.Jac(J, T(0), q, uniform_like<SD, T>(q, T(1e-3)));
     CHECK_THAT(max_matrix_error(J, exact, 2), IsAtMost(1e3 * epsilon<T>()));
 }
 

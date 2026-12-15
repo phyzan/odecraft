@@ -26,15 +26,19 @@ struct Obj2{
     }
 };
 
-// Define the ODE system, e.g. simple harmonic oscillator
+// Define the Rhs of the ODE system, e.g. simple harmonic oscillator
 struct MyOdeRhs{
 
     // Declare parameters as `auto` to allow for automatic differentiation with dual numbers
-    inline static void Rhs(auto& out, const auto& t, const auto& q){
+    inline void operator()(auto& out, const auto& /*t*/, const auto& q) const{
         out[0] = q[1];
         out[1] = -q[0];
     }
 };
+
+// The ODE system: a generic one, whose Jacobian is by automatic differentiation
+template<typename T, typename SD>
+using MyOde = GenericOdeSystem<T, SD, MyOdeRhs>;
 
 
 // ===================== Class declaration =========================
@@ -43,19 +47,20 @@ struct MyOdeRhs{
 // and uses the StaticEventStepper to handle events.
 // Stepper is the tag of the stepper to build on, e.g. tags::RK45
 template<typename Stepper, typename T, typename SD, SolverPolicy SP = SolverPolicy::Static>
-class MySolver : public StaticEventStepper<Stepper, T, SD, MyOdeRhs, SP, Obj1<T>, Obj2<T>>{
+class MySolver : public StaticEventStepper<Stepper, T, SD, MyOde<T, SD>, SP, Obj1<T>, Obj2<T>>{
 
 public:
 
-    using Base = StaticEventStepper<Stepper, T, SD, MyOdeRhs, SP, Obj1<T>, Obj2<T>>;
+    using Base = StaticEventStepper<Stepper, T, SD, MyOde<T, SD>, SP, Obj1<T>, Obj2<T>>;
 
-    // Following the convention that the first argument of solvers is the ODE system, we pass MyOdeRhs as the first argument to the base class constructor.
+    // Following the convention that the first argument of solvers is the ODE system, we pass MyOde as the first argument to the base class constructor.
     // The rest of the arguments are forwarded to the base class constructor.
     template<typename... Args>
     MySolver(
         // ------------- Main constructor -------------
         std::tuple<T, int> data1, // {accuracy, direction} for Obj1
         std::tuple<T, int> data2, // {accuracy, direction} for Obj2
+        real_state_t<T, SD> scale, // the typical size of each coordinate
         Args&&... args) // arguments to be forwardes into `Solver`
         // ---------------------------------------------
         : Base(
@@ -63,7 +68,7 @@ public:
                 ObjFunData{Obj1<T>{}, std::get<0>(data1), std::get<1>(data1)},
                 ObjFunData{Obj2<T>{}, std::get<0>(data2), std::get<1>(data2)},
             },
-            MyOdeRhs{}, // ODE to be forwarded into `Solver`
+            MyOde<T, SD>{MyOdeRhs{}, std::move(scale)}, // ODE to be forwarded into `Solver`
             std::forward<Args>(args)... // the rest of the arguments to be forwarded into `Solver`
         ) {}
 };
@@ -81,6 +86,7 @@ int main(){
 
     State q0 = {T{0.0}, T{5.0}}; // initial conditions
     State tol = {T{1e-6}, T{1e-6}}; // per component error tolerance
+    State scale = {T{1}, T{1}}; // the typical size of each coordinate
 
 
     // Using the `MySolver` class
@@ -89,6 +95,7 @@ int main(){
         auto solver = MySolver<tags::RK45, T, SD>{
             {T{0.0}, 1},
             {T{0.0}, 1},
+            scale, // the typical size of each coordinate
             T{0.0}, // initial time
             q0, // initial state
             tol, // relative tolerance
@@ -132,14 +139,14 @@ int main(){
                     .dir=1,
                 },
             },
-            OdeData{
-                    // passing .Rhs as a lambda and .Jac as nullptr automatically deduces the template parameters for OdeData, so we don't need to explicitly specify them.
-                    .Rhs=ODECRAFT_LAMBDA(out, t, q){
+            // the type of the lambda is deduced, but T and SD are given explicitly
+            define_generic_ode_system<T, SD>(
+                    ODECRAFT_LAMBDA(out, t, q){
                         out[0] = q[1];
                         out[1] = -q[0];
                     },
-                    .Jac=nullptr, // for clarity (default is nullptr anyway)
-                },
+                    scale // the typical size of each coordinate
+                ),
             T{0.0}, // initial time
             q0, // initial state
             tol, // relative tolerance
@@ -164,13 +171,13 @@ int main(){
     {
         std::cout << "\n---------- Using SingleStaticEventStepper class ----------" << std::endl;
 
-        SingleStaticEventStepper<tags::RK45, T, SD, MyOdeRhs, ode::SolverPolicy::Static, Obj1<T>> solver(
+        SingleStaticEventStepper<tags::RK45, T, SD, MyOde<T, SD>, ode::SolverPolicy::Static, Obj1<T>> solver(
             ObjFunData{
                 .func=Obj1<T>{},
                 .ftol=T{0.0},
                 .dir=1,
             },
-        MyOdeRhs{},
+            MyOde<T, SD>{MyOdeRhs{}, scale},
             T{0.0}, // initial time
             q0, // initial state
             tol, // relative tolerance
@@ -193,10 +200,10 @@ int main(){
     // or if maximum accuracy is desired, you can use the following constructor:
     {
         std::cout << "\n---------- Using SingleStaticEventStepper class with simpler constructor ----------" << std::endl;
-        SingleStaticEventStepper<tags::RK45, T, SD, MyOdeRhs, ode::SolverPolicy::Static, Obj1<T>> solver(
+        SingleStaticEventStepper<tags::RK45, T, SD, MyOde<T, SD>, ode::SolverPolicy::Static, Obj1<T>> solver(
             Obj1<T>{},
             0,
-            MyOdeRhs{},
+            MyOde<T, SD>{MyOdeRhs{}, scale},
             T{0.0}, // initial time
             q0, // initial state
             tol, // relative tolerance

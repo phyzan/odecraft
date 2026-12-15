@@ -152,7 +152,7 @@ template<typename Stepper, typename SD, typename T>
 auto teleporting_dense_output(int dir, bool delayed, double shift, const T& t_end){
     const auto q0 = make_state<SD, T>({0, 0});
     const auto loose = uniform_tolerances<SD, T>(q0, T(1));
-    auto solver = ode::getSolver<SD, SolverPolicy::RichStatic>(Stepper{}, UniformMotion{}, T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), dir,
+    auto solver = ode::getSolver<SD, SolverPolicy::RichStatic>(Stepper{}, as_system<SD, T>(UniformMotion{}, q0), T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), dir,
         ode::make_event_list<T, state_t<T, SD>>(teleport<SD, T>(dir, delayed, shift)));
     std::vector<std::pair<T, state_t<T, SD>>> events;
     // The state is read from the solver: what the observer is handed is tested on its own
@@ -274,7 +274,7 @@ TEMPLATE_TEST_CASE("Dense output through the virtual interface", "[dense-output]
     using State = state_t<T, SD>;
     const Settings<T> s = settings<tags::RK45, T>();
     const auto q0 = Oscillator::at<SD>(T(0));
-    auto solver = ode::make_rich_vsolver<SD>(tags::RK45{}, Oscillator{}, T(0), q0, uniform_like<SD, T>(q0, s.rtol), uniform_rhs_like<SD, T>(q0, s.atol));
+    auto solver = ode::make_rich_vsolver<SD>(tags::RK45{}, as_system<SD, T>(Oscillator{}, q0), T(0), q0, uniform_like<SD, T>(q0, s.rtol), uniform_like<SD, T>(q0, s.atol));
 
     const auto plain = solver->do_interpolate_until(T(1));
     size_t calls = 0;

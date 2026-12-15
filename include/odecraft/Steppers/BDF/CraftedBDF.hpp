@@ -6,7 +6,7 @@
  *
  * BDF's constructor is a member template, so its definition travels with the declarations.
  *
- * @note BDF needs a Jacobian. Leaving `ode_t<T>::Jac` null makes it fall back to finite
+ * @note BDF needs a Jacobian. An ode_t<T> with a null one (see define_ode) makes it fall back to finite
  *       differences, which works but costs accuracy and Rhs evaluations; supply one if you can.
  */
 

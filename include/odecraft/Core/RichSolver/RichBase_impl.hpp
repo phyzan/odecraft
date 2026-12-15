@@ -8,13 +8,13 @@ namespace ode{
 
 // PUBLIC ACCESSORS
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const EventCollection<T, typename RichSolver<Derived, T, SD, OdeType, SP>::State>& RichSolver<Derived, T, SD, OdeType, SP>::event_col() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const EventCollection<T, typename RichSolver<Derived, T, SD, OdeSys, SP>::State>& RichSolver<Derived, T, SD, OdeSys, SP>::event_col() const{
     return evt_col;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool RichSolver<Derived, T, SD, OdeType, SP>::at_event(int event_idx) const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool RichSolver<Derived, T, SD, OdeSys, SP>::at_event(int event_idx) const{
     if (event_idx == -1){
         return is_at_event;
     } else if (EventState<T, State> es = this->current_event()){
@@ -24,13 +24,13 @@ bool RichSolver<Derived, T, SD, OdeType, SP>::at_event(int event_idx) const{
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-int RichSolver<Derived, T, SD, OdeType, SP>::event_idx(const std::string& name) const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+int RichSolver<Derived, T, SD, OdeSys, SP>::event_idx(const std::string& name) const{
     return evt_col.event_idx(name);
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-std::vector<size_t> RichSolver<Derived, T, SD, OdeType, SP>::toEventIdx(const std::vector<std::string>& event_names) const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+std::vector<size_t> RichSolver<Derived, T, SD, OdeSys, SP>::toEventIdx(const std::vector<std::string>& event_names) const{
     std::vector<size_t> event_idx(event_names.size());
     for (size_t i = 0; i < event_names.size(); ++i){
         int idx = this->event_idx(event_names[i]);
@@ -42,8 +42,8 @@ std::vector<size_t> RichSolver<Derived, T, SD, OdeType, SP>::toEventIdx(const st
     return event_idx;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-std::ostream& RichSolver<Derived, T, SD, OdeType, SP>::ShowState(std::ostream& out) const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+std::ostream& RichSolver<Derived, T, SD, OdeSys, SP>::ShowState(std::ostream& out) const{
     Base::ShowState(out);
     std::string_view event_name = this->current_event().event ? this->current_event().event->name().c_str() : "";
     out << "\tEvent     : " << event_name << "\n";
@@ -52,13 +52,13 @@ std::ostream& RichSolver<Derived, T, SD, OdeType, SP>::ShowState(std::ostream& o
 
 // PUBLIC MODIFIERS
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-RichSolver<Derived, T, SD, OdeType, SP>::RichSolver(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> evs) : Base(std::move(ode), t0, std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir), evt_col(std::move(evs)) {
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+RichSolver<Derived, T, SD, OdeSys, SP>::RichSolver(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> evs) : Base(std::move(ode), t0, std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir), evt_col(std::move(evs)) {
     this->evt_col.setup(t0, this->vector_new(), this->direction());
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool RichSolver<Derived, T, SD, OdeType, SP>::advance_to_event(const std::vector<size_t>& event_idx){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool RichSolver<Derived, T, SD, OdeSys, SP>::advance_to_event(const std::vector<size_t>& event_idx){
     for (size_t idx : event_idx){
         if (idx >= evt_col.size()){
             throw std::out_of_range("Invalid event index passed to advance_to_event: " + std::to_string(idx));
@@ -80,8 +80,8 @@ bool RichSolver<Derived, T, SD, OdeType, SP>::advance_to_event(const std::vector
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool RichSolver<Derived, T, SD, OdeType, SP>::advance_to_event(const T& tmax, const std::vector<size_t>& event_idx){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool RichSolver<Derived, T, SD, OdeSys, SP>::advance_to_event(const T& tmax, const std::vector<size_t>& event_idx){
     for (size_t idx : event_idx){
         if (idx >= evt_col.size()){
             throw std::out_of_range("Invalid event index passed to advance_to_event: " + std::to_string(idx));
@@ -106,21 +106,21 @@ bool RichSolver<Derived, T, SD, OdeType, SP>::advance_to_event(const T& tmax, co
     return success;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool RichSolver<Derived, T, SD, OdeType, SP>::advance_to_event(const std::vector<std::string>& event_names){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool RichSolver<Derived, T, SD, OdeSys, SP>::advance_to_event(const std::vector<std::string>& event_names){
     std::vector<size_t> event_idx = this->toEventIdx(event_names);
     return this->advance_to_event(event_idx);
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool RichSolver<Derived, T, SD, OdeType, SP>::advance_to_event(const T& tmax, const std::vector<std::string>& event_names){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool RichSolver<Derived, T, SD, OdeSys, SP>::advance_to_event(const T& tmax, const std::vector<std::string>& event_names){
     std::vector<size_t> event_idx = this->toEventIdx(event_names);
     return this->advance_to_event(tmax, event_idx);
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void RichSolver<Derived, T, SD, OdeType, SP>::Reset(){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void RichSolver<Derived, T, SD, OdeSys, SP>::Reset(){
     Base::Reset();
     evt_col.reset(this->direction());
     current_idx = 0;
@@ -129,8 +129,8 @@ void RichSolver<Derived, T, SD, OdeType, SP>::Reset(){
     is_at_canon_event = false;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void RichSolver<Derived, T, SD, OdeType, SP>::FillCurrentState(State& out) const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void RichSolver<Derived, T, SD, OdeSys, SP>::FillCurrentState(State& out) const{
     if (is_at_canon_event && !evt_col.event(current_idx).mask_delayed()){
         // Immediate mask, ReAdjust still pending: the masked state is the current one, but
         // it has not been written into the new state yet. A delayed mask deliberately falls
@@ -143,8 +143,8 @@ void RichSolver<Derived, T, SD, OdeType, SP>::FillCurrentState(State& out) const
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void RichSolver<Derived, T, SD, OdeType, SP>::ReAdjust(const State& new_state){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void RichSolver<Derived, T, SD, OdeSys, SP>::ReAdjust(const State& new_state){
     Base::ReAdjust(new_state);
     is_at_canon_event = false;
     is_at_event = false;
@@ -152,8 +152,8 @@ void RichSolver<Derived, T, SD, OdeType, SP>::ReAdjust(const State& new_state){
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool RichSolver<Derived, T, SD, OdeType, SP>::RequestTimeFloor(T& out) {
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool RichSolver<Derived, T, SD, OdeSys, SP>::RequestTimeFloor(T& out) {
     // no need to call Base::RequestTimeFloor, the Base class does not request it.
     detection_idx = -1; // reset detection index at the start of a new detection round
     // do not also set is_at_event to false, as the PerformStep might fail and the step should remain in the same state.
@@ -185,8 +185,8 @@ bool RichSolver<Derived, T, SD, OdeType, SP>::RequestTimeFloor(T& out) {
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool RichSolver<Derived, T, SD, OdeType, SP>::push_event_queue(){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool RichSolver<Derived, T, SD, OdeSys, SP>::push_event_queue(){
     if (is_event_waiting && evt_col.get_time(size_t(detection_idx+1)) == this->t()){
         current_idx = evt_col.get_event_idx(size_t(++detection_idx));
         // determine if this one is a canon event. The ReAdjust that applies the mask is
@@ -212,8 +212,8 @@ bool RichSolver<Derived, T, SD, OdeType, SP>::push_event_queue(){
 // PRIVATE METHODS
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool RichSolver<Derived, T, SD, OdeType, SP>::at_canon_event() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool RichSolver<Derived, T, SD, OdeSys, SP>::at_canon_event() const{
     return is_at_canon_event;
 }
 
@@ -221,9 +221,9 @@ bool RichSolver<Derived, T, SD, OdeType, SP>::at_canon_event() const{
 // ============================================================================
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
 template<typename... Args>
-bool RichSolver<Derived, T, SD, OdeType, SP>::PerformStep(Args&&... args){
+bool RichSolver<Derived, T, SD, OdeSys, SP>::PerformStep(Args&&... args){
     
     if (evt_col.size() == 0){
         return Base::PerformStep(std::forward<Args>(args)...);

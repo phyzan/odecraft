@@ -10,8 +10,8 @@ namespace detail{
 
 template<typename T, typename SD, typename Atab, typename Btab, typename Ctab, typename Etab, typename RhsFn>
 XDIFF_FORCEINLINE T rk45_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T, SD>& q,
-                 std::array<rhs_t<T, SD>, 7>& K, state_t<T, SD>& r, real_rhs_t<T, SD>& scaled_err,
-                 const real_state_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol,
+                 std::array<rhs_t<T, SD>, 7>& K, state_t<T, SD>& r, real_state_t<T, SD>& scaled_err,
+                 const real_state_t<T, SD>& rtol, const real_state_t<T, SD>& atol,
                  const Atab& A, const Btab& B, const Ctab& C, const Etab& E, RhsFn&& rhs){
     using S = value_t<T, SD>;
 
@@ -30,11 +30,11 @@ XDIFF_FORCEINLINE T rk45_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t
     t_new = t + h;
 
     // Error norm calculation
-    mixed_for_each<SD>([&](const S& q_i, const T& rtol_i, const S& k0_i, const S& k2_i, const S& k3_i, const S& k4_i, const S& k5_i, const S& k6_i, const T& atol_i, T& scaled_err_i){
+    mixed_for_each<SD>([&](const S& q_i, const T& rtol_i, const T& atol_i, T& scaled_err_i, const S& k0_i, const S& k2_i, const S& k3_i, const S& k4_i, const S& k5_i, const S& k6_i){
         const auto err   = h * (E[0]*k0_i + E[2]*k2_i + E[3]*k3_i + E[4]*k4_i + E[5]*k5_i + E[6]*k6_i);
         const auto scale = atol_i + rtol_i * (abs(q_i) + abs(k0_i * h));
         scaled_err_i = abs(err) / scale;
-    }, std::forward_as_tuple(q, rtol), std::forward_as_tuple(K[0], K[2], K[3], K[4], K[5], K[6], atol, scaled_err));
+    }, std::forward_as_tuple(q, rtol, atol, scaled_err), std::forward_as_tuple(K[0], K[2], K[3], K[4], K[5], K[6]));
 
     return max_elem<T, SD>(scaled_err);
 }
@@ -43,31 +43,31 @@ XDIFF_FORCEINLINE T rk45_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t
 } // namespace ode::detail
 
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-RK45<T, SD, OdeType, SP, Derived>::RK45(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+RK45<T, SD, OdeSys, SP, Derived>::RK45(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
     : Base(std::move(ode), t0, q0, std::move(rtol), atol, min_step, max_step, stepsize, direction, std::move(events)),
       ystage_scratch_(q0), err_scratch_(std::move(atol)) {
     // the stages and the dense-output coefficients take the shape of the rhs at q0
-    K_.fill(rhs_like<SD>(q0));
+    K_.fill(rhs_like<T, SD>(q0));
     coef_mat.fill(K_[0]);
     this->rhs(K_[Nstages], t0, q0);
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void RK45<T, SD, OdeType, SP, Derived>::Reset(){
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+void RK45<T, SD, OdeSys, SP, Derived>::Reset(){
     Base::Reset();
     this->rhs(K_[Nstages], this->t_new(), this->vector_new());
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void RK45<T, SD, OdeType, SP, Derived>::ReAdjust(const State& new_vector){
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+void RK45<T, SD, OdeSys, SP, Derived>::ReAdjust(const State& new_vector){
     Base::ReAdjust(new_vector);
     // the first stage of the next step (FSAL)
     this->rhs(K_[Nstages], this->t(), new_vector);
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void RK45<T, SD, OdeType, SP, Derived>::cache_coef_matrix() const{
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+void RK45<T, SD, OdeSys, SP, Derived>::cache_coef_matrix() const{
     if (coef_mat_is_cached_){
         return;
     }
@@ -76,8 +76,8 @@ void RK45<T, SD, OdeType, SP, Derived>::cache_coef_matrix() const{
     coef_mat_is_cached_ = true;
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-T RK45<T, SD, OdeType, SP, Derived>::step_impl(T& t_new, State& q_new, const T& t, const T& h, const State& q){
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+T RK45<T, SD, OdeSys, SP, Derived>::step_impl(T& t_new, State& q_new, const T& t, const T& h, const State& q){
     decltype(auto) r = ystage_scratch_.get(); // the stage input, a state
     decltype(auto) scaled_err = err_scratch_.get();
     return detail::rk45_step_impl<T, SD>(
@@ -98,8 +98,8 @@ T RK45<T, SD, OdeType, SP, Derived>::step_impl(T& t_new, State& q_new, const T& 
     );
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-StepResult RK45<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_new, T& habs_new, State& q_new, const T& t, const T& habs, const State& q){
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+StepResult RK45<T, SD, OdeSys, SP, Derived>::adapt_impl(T& t_new, T& habs_new, State& q_new, const T& t, const T& habs, const State& q){
     coef_mat_is_cached_ = false; // K_ is about to change
     // FSAL: the previous step's last stage becomes this step's first
     copy_state<typename SD::rhs_dtor>(K_[0], K_[Nstages]);
@@ -121,8 +121,8 @@ StepResult RK45<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_new, T& habs_new, 
     );
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-auto RK45<T, SD, OdeType, SP, Derived>::local_interp_impl() const{
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+auto RK45<T, SD, OdeSys, SP, Derived>::local_interp_impl() const{
     this->cache_coef_matrix();
     return make_light_functor([](State& out, const T& t, const auto& t1, const auto& t2, const auto& y1, const auto& y2, const auto& cm){
         return coef_mat_interp<T, SD>(out, t, t1, t2, y1, y2, cm.data(), INTERP_ORDER);

@@ -46,12 +46,16 @@ struct ArrayStateDescriptor{
 }; // struct ArrayTypeDescriptor
 
 
-// The dense N x N Jacobian of the system SD, J(i, j) = df_i/dq_j, which acts on its rhs-states
+// The dense N x N Jacobian of the system SD, J(i, j) = df_i/dq_j, which takes its states, displacements
+// of q, to rhs-states
 template<size_t N, typename SD, ndspan::Layout LY>
 struct JacobianDescriptor{
 
     template<typename S>
     using jacobian_matrix = ndspan::Array2D<S, N, N, LY>;
+
+    template<typename S>
+    using state_type = typename SD::template state_type<S>;
 
     template<typename S>
     using rhs_type = typename SD::template rhs_type<S>;
@@ -63,6 +67,14 @@ struct JacobianDescriptor{
     static void resize_like(jacobian_matrix<S>& J, const From& ref){
         if constexpr (N == 0){
             J.resize(ref.size(), ref.size());
+        }
+    }
+
+    template<typename F, typename First, typename... Rest>
+    static void for_each(F&& f, First&& J, Rest&&... rest){
+        const size_t n = J.size();
+        for (size_t k = 0; k < n; ++k){
+            f(J[k], rest[k]...);
         }
     }
 
@@ -113,14 +125,15 @@ struct JacobianDescriptor{
         }
     }
 
-    // The loops run down the columns, which are contiguous. The vectors are rhs-states.
+    // The loops run down the columns, which are contiguous. The vectors multiplied, and solved for,
+    // are states, and the products and right-hand sides rhs-states.
     struct linalg{
 
         using pivots_type = std::conditional_t<(N > 0), std::array<size_t, N>, std::vector<size_t>>;
 
-        // out = J * v, a sum of the columns of J. out must not be v.
+        // out = J * v, a sum of the columns of J, for v a state. out must not be v.
         template<typename T>
-        static void dot(rhs_type<value_type<T>>& out, const jacobian_matrix<value_type<T>>& J, const rhs_type<value_type<T>>& v){
+        static void dot(rhs_type<value_type<T>>& out, const jacobian_matrix<value_type<T>>& J, const state_type<value_type<T>>& v){
             using S = value_type<T>;
             const size_t n = rows(J);
             const S* a = J.data();
@@ -136,9 +149,9 @@ struct JacobianDescriptor{
             }
         }
 
-        // out += a*J*v, the columns of J scaled by a*v. out must not be v.
+        // out += a*J*v, the columns of J scaled by a*v, for v a state. out must not be v.
         template<typename T>
-        static void dot_add(rhs_type<value_type<T>>& out, const T& a, const jacobian_matrix<value_type<T>>& J, const rhs_type<value_type<T>>& v){
+        static void dot_add(rhs_type<value_type<T>>& out, const T& a, const jacobian_matrix<value_type<T>>& J, const state_type<value_type<T>>& v){
             using S = value_type<T>;
             const size_t n = rows(J);
             const S* M = J.data();
@@ -220,15 +233,19 @@ struct JacobianDescriptor{
             return true;
         }
 
-        // x = A^-1 * b, from the LU and piv that lu_factor wrote. x may be b.
+        // x = A^-1 * b, into x, a state of the shape of b, for b an rhs-state, from the LU and piv that
+        // lu_factor wrote. b is left as it is. x may be b, where the two are of the same type.
         template<typename T>
-        static void lu_solve(rhs_type<value_type<T>>& x, const jacobian_matrix<value_type<T>>& LU, const pivots_type& piv, const rhs_type<value_type<T>>& b){
+        static void lu_solve(state_type<value_type<T>>& x, const jacobian_matrix<value_type<T>>& LU, const pivots_type& piv, const rhs_type<value_type<T>>& b){
             using S = value_type<T>;
             const size_t n = rows(LU);
             const S* a = LU.data();
 
-            if (&x != &b){
-                x = b;
+            // The substitutions below work on x in place, starting from b
+            if (static_cast<const void*>(&x) != static_cast<const void*>(&b)){
+                for (size_t i = 0; i < n; ++i){
+                    x[i] = b[i];
+                }
             }
 
             // P*b, with the swaps in the order of the elimination

@@ -92,10 +92,15 @@ Clang from 13.
 - **Loops over steppers or state kinds** run at compile time with one `DYNAMIC_SECTION` each,
   so a failure names its case.
 - **States and rhs-states.** Build each as what it is, with `make_state` or `make_rhs`
-  (`uniform_like`, `uniform_rhs_like`): an rhs-state is a displacement, such as dq/dt, a step or
-  a deviation vector. A solver's rtol has the shape of a state and its atol that of an rhs-state
-  (`uniform_tolerances` builds both). In `AllKinds` and `SplitKinds` (`support/states.hpp`) the states
-  and rhs-states of a system are distinct types, so taking one for the other does not compile.
+  (`uniform_like`, `uniform_rhs_like`): an rhs-state is what the Rhs writes, such as dq/dt. A
+  solver's rtol and atol, the scale of a system and the steps of finite differences are in the units
+  of the coordinates, so they have the shape of a state (`uniform_tolerances` builds both
+  tolerances). In `AllKinds` and `SplitKinds` (`support/states.hpp`) the states and rhs-states of a
+  system are distinct types, so taking one for the other does not compile.
+- **Systems.** A solver takes an `ode::OdeSystem`. The problems of `support/problems.hpp` are
+  structs with an `Rhs`, and maybe a `Jac`: `as_system` makes one the system it calls for (see
+  there), and `make_solver` does it itself. Tests of a particular kind of system build it with
+  its factory.
 - **Names.** Test names must not contain commas, which Catch2's command line reads as
   separators.
 - **Lambdas** that return a scalar declare `-> T`. Otherwise a `LazyType` expression template

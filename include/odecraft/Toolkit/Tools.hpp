@@ -45,43 +45,95 @@ using cache_t = std::conditional_t<
 
 // SD is a System Descriptor throughout, ST and RD the State Descriptors of its states and its rhs.
 
+// ============ Generic aliases ============
+
+// -------- state of `U` elements --------
+template<typename U, typename SD>
+using state_type = typename SD::state_dtor::template state_type<U>;
+
+// -------- rhs-state of `U` elements --------
+template<typename U, typename SD>
+using rhs_type = typename SD::rhs_dtor::template state_type<U>;
+
+// -------- jacobian of `U` elements --------
+template<typename U, typename SD>
+using jacmat_type = typename SD::JD::template jacobian_matrix<U>;
+
+// -------- Dual {U, state_type<U>} --------
+template<typename U, typename SD, int Order>
+using dual_type = xdiff::Dual<U, typename SD::state_dtor, Order>;
+
+// -------- Dual {U, dU} --------
+template<typename U, typename SD>
+using dir_dual_type = xdiff::Dual<U, xdiff::StaticState<1>, 1>;
+
+// State of duals
+template<typename U, typename SD, int Order>
+using dual_state = state_type<dual_type<U, SD, Order>, SD>;
+
+// Rhs-State of duals
+template<typename U, typename SD, int Order>
+using dual_rhs = rhs_type<dual_type<U, SD, Order>, SD>;
+
+// =========================================
+
+
+// ====== Implicit value-type alises =======
+
+template<typename T, typename SD>
+using real_state_t = state_type<T, SD>;
+
 template<typename T, typename SD>
 using value_t = typename SD::template value_type<T>;
 
-// A Dual differentiates with respect to the elements of the state, so its gradient is a state
+template<typename T, typename SD>
+using state_t = state_type<value_t<T, SD>, SD>;
+
+template<typename T, typename SD>
+using rhs_t = rhs_type<value_t<T, SD>, SD>;
+
+template<typename T, typename SD>
+using jacmat_t = jacmat_type<value_t<T, SD>, SD>;
+
+// -------- Dual {value_t<U>, state_type<value_t<U>>} --------
 template<typename T, typename SD, int Order>
-using dual_t = xdiff::Dual<value_t<T, SD>, typename SD::state_dtor, Order>;
+using dual_t = dual_type<value_t<T, SD>, SD, Order>;
 
-// A state of duals, what the Rhs is called on for autodiff: the duals of the variables of the
-// state, which xdiff::set_variables makes once, and set_variable_values moves to each point
-template<typename T, typename SD, int Order>
-using dual_state_t = typename SD::state_dtor::template state_type<dual_t<T, SD, Order>>;
-
-// What the Rhs writes, called on duals
-template<typename T, typename SD, int Order>
-using dual_rhs_t = typename SD::rhs_dtor::template state_type<dual_t<T, SD, Order>>;
-
-// The shape of a state, with real elements: that of the relative tolerance, which weighs the
-// size of each coordinate
+// ------- Dual {value<T>, d-value<T>} -------
 template<typename T, typename SD>
-using real_state_t = SD::state_dtor::template state_type<T>;
+using dir_dual_t = dir_dual_type<value_t<T, SD>, SD>;
 
-template<typename T, typename SD>
-using state_t = typename SD::state_dtor::template state_type<value_t<T, SD>>;
-
-template<typename T, typename SD>
-using rhs_t = typename SD::rhs_dtor::template state_type<value_t<T, SD>>;
-
-// The shape of an rhs-state, with real elements: that of the absolute tolerance, which bounds the
-// errors of a step, displacements, and of the scales and scaled errors made from it
-template<typename T, typename SD>
-using real_rhs_t = SD::rhs_dtor::template state_type<T>;
-
-template<typename T, typename SD>
-using jacmat_t = typename SD::JD::template jacobian_matrix<value_t<T, SD>>;
 
 template<typename T, typename SD, int Order>
-using dual_jacmat_t = typename SD::JD::template jacobian_matrix<dual_t<T, SD, Order>>;
+using dual_state_t = dual_state<value_t<T, SD>, SD, Order>;
+
+template<typename T, typename SD, int Order>
+using dual_rhs_t = dual_rhs<value_t<T, SD>, SD, Order>;
+
+// State of directional duals
+template<typename T, typename SD>
+using dir_state_t = state_type<dir_dual_t<T, SD>, SD>;
+
+// Rhs-State of directional duals
+template<typename T, typename SD>
+using dir_rhs_t = rhs_type<dir_dual_t<T, SD>, SD>;
+
+
+// =========================================
+
+
+
+// f(out, t, q): the rhs `out` at the state q
+template<typename F, typename T, typename State, typename RhsState>
+concept isRhsFunc = 
+requires(F f, RhsState& out, T t, const State& q){
+    { f(out, t, q) } -> std::same_as<void>;
+};
+
+
+// f(out, t, q): the state `out` that an event's mask turns the state q into
+template<typename F, typename T, typename State>
+concept isMaskFunc = isRhsFunc<F, T, State, State>;
 
 
 namespace detail{
@@ -96,81 +148,23 @@ inline constexpr bool rhs_may_throw = true;
 inline constexpr bool rhs_may_throw = false;
 #endif
 
-
-template<typename F, typename T, typename State, typename RhsState>
-concept supportsRhs =
-    requires(F f, RhsState& out, T t, const State& q) {
-        { f.Rhs(out, t, q) } -> std::same_as<void>;
-    };
-
 template<typename F, int Order, typename T, typename SD>
-concept supportsDualRhsAt =
-    requires(F f, dual_rhs_t<T, SD, Order>& out, T t, const dual_state_t<T, SD, Order>& q) {
-        { f.Rhs(out, t, q) } -> std::same_as<void>;
-    };
-
-template<typename F, int Order, typename T, typename SD>
-concept supportsDualJacAt =
-    requires(F f, dual_jacmat_t<T, SD, Order>& out, T t, const dual_state_t<T, SD, Order>& q) {
-        { f.Jac(out, t, q) } -> std::same_as<void>;
-    };
+concept supportsDualsAt = isRhsFunc<F, T, dual_state_t<T, SD, Order>, dual_rhs_t<T, SD, Order>>;
 
 template<typename F, typename T, typename SD, typename Seq>
 inline constexpr bool supportsDualRhsAll = false;
 
-template<typename F, typename T, typename SD, typename Seq>
-inline constexpr bool supportsDualJacAll = false;
-
 template<typename F, typename T, typename SD, int... Is>
 inline constexpr bool supportsDualRhsAll<F, T, SD, std::integer_sequence<int, Is...>> =
-    (supportsDualRhsAt<F, Is+1, T, SD> && ...);
+    (supportsDualsAt<F, Is+1, T, SD> && ...);
 
-template<typename F, typename T, typename SD, int... Is>
-inline constexpr bool supportsDualJacAll<F, T, SD, std::integer_sequence<int, Is...>> =
-    (supportsDualJacAt<F, Is+1, T, SD> && ...);
 } // namespace ode::detail
-
-
-// f(out, t, q): the rhs `out` at the state q
-template<typename F, typename T, typename State, typename RhsState>
-concept isRhsFunc = 
-requires(F f, RhsState& out, T t, const State& q){
-    { f(out, t, q) } -> std::same_as<void>;
-};
-
-// f(out, t, q): the state `out` that an event's mask turns the state q into
-template<typename F, typename T, typename State>
-concept isMaskFunc =
-requires(F f, State& out, T t, const State& q){
-    { f(out, t, q) } -> std::same_as<void>;
-};
-
-// Check if F has a callable Rhs (static or non-static, non-template)
-template<typename F, typename T, typename State, typename RhsState>
-concept hasRhsFunc =
-    requires(F f, RhsState& out, T t, const State& q) {
-        { f.Rhs(out, t, q) } -> std::same_as<void>;
-    };
-
-// Check if F has a callable Jac (static or non-static, non-template)
-template<typename F, typename T, typename State, typename JM>
-concept hasJacFunc =
-    requires(F f, JM& out , T t, const State& q) {
-        { f.Jac(out, t, q) } -> std::same_as<void>;
-    };
 
 template<typename F>
 concept isNullable = 
     requires(F f) {
         f = nullptr;
         { f == nullptr } -> std::convertible_to<bool>;
-    };
-
-template<typename F>
-concept hasNullableJac =
-    requires(F f) {
-        f.Jac = nullptr;
-        { f.Jac == nullptr } -> std::convertible_to<bool>;
     };
 
 template<typename F, typename T, typename State>
@@ -192,20 +186,18 @@ requires(const F& f, size_t i){
     { f[i] } -> std::same_as<const T&>;
 };
 
-// Satisfied when f.Rhs(out, t, q) allows for `out` and `q`
+// Satisfied when f(out, t, q) allows for `out` and `q`
 // to be Duals of order 1 <= order <= MaxOrder
 template<typename F, int MaxOrder, typename T, typename SD>
 concept supportsDualRhs =
     MaxOrder > 0 &&
     detail::supportsDualRhsAll<F, T, SD, std::make_integer_sequence<int, MaxOrder>>;
 
-// Satisfied when f.Jac(out, t, q) allows for `out` and `q`
-// to be Duals of order 1 <= order <= MaxOrder
-template<typename F, int MaxOrder, typename T, typename SD>
-concept supportsDualJac =
-    MaxOrder > 0 &&
-    detail::supportsDualJacAll<F, T, SD, std::make_integer_sequence<int, MaxOrder>>;
 
+// Satisfied when f(out, t, q) allows for `out` and `q` to be directional duals (dir_dual_t), for the
+// derivative of the Rhs along a single direction
+template<typename F, typename T, typename SD>
+concept supportsDirDualRhs = isRhsFunc<F, T, dir_state_t<T, SD>, dir_rhs_t<T, SD>>;
 
 template<typename F, typename T, typename State>
 concept isStateInterp = requires(F f, State& out, T t){
@@ -231,89 +223,6 @@ using interp_t = std::function<void(State&, const T&)>;
 // f(time, state, optional_address)
 template<typename T, typename State>
 using observer_t = std::function<bool(const T&, const State&, const T*)>;
-
-
-template<typename RHS, typename JAC = std::nullptr_t>
-struct OdeData {
-
-    using RhsType = RHS;
-    using JacType = JAC;
-
-    RHS Rhs;
-    JAC Jac = nullptr;
-
-    /*
-    IMPORTANT
-    ================
-
-    The jacobian function takes as first input the output matrix (just like the rhs function takes as input the output array).
-    However, the output matrix stores its data in a column-major order, but is passed as the flattened array.
-    Since the output matrix must behave as J(i, j) = df_i / dx_j, the output array must be accessed
-    as m[j + i*n] = df_i/dx_j, and not m[i + j*n].
-
-    In other words, if the jacobian matrix is
-
-    J_ij = [[a  b],
-            [c  d]]
-    
-    Then the output array must be set as
-
-    m[0] = a, m[1] = c, m[2] = b, m[3] = d
-    and NOT
-    m[0] = a, m[1] = b, m[2] = c, m[3] = d;
-    */
-};
-
-// Clang fails to synthesize the implicit aggregate deduction guide for
-// OdeData{.Rhs=...} when the initialization occurs inside a template (even if
-// unrelated to the enclosing template parameters); GCC handles it fine. These
-// explicit guides make designated-initializer CTAD work there on Clang 17+,
-// for both the Rhs-only and the Rhs+Jac aggregate-init forms. Clang 16 and
-// older have no CTAD for aggregates, so OdeData{.Rhs=...} can't deduce there
-// at all; the positional OdeData{rhs} and OdeData{rhs, jac} go through these
-// guides on every compiler, which is why the library itself uses them.
-template<typename RHS>
-OdeData(RHS) -> OdeData<RHS>;
-
-template<typename RHS, typename JAC>
-OdeData(RHS, JAC) -> OdeData<RHS, JAC>;
-
-
-enum class JacPolicy : std::uint8_t{
-    Autodiff,
-    Exact,
-    Nullable,
-    Approx,
-};
-
-
-template<typename T, typename SD, typename F>
-constexpr JacPolicy getJacPolicy(){
-    static_assert(hasRhsFunc<F, T, state_t<T, SD>, rhs_t<T, SD>>, "F::Rhs has invalid signature");
-    using JM = jacmat_t<T, SD>;
-    if constexpr (hasJacFunc<F, T, state_t<T, SD>, JM>){
-        // An explicitly provided Jacobian should
-        // always be utilized, even when the Rhs supports Duals
-        // If the explicitly provided Jacobian is nullable,
-        // and at runtime it is indeed null, then Jac computation
-        // falls backs to numerical approximation for now.
-        // So, either provide a non-Nullable Jac, otherwise
-        // an Rhs that supports Duals (or both)
-        // But it's better *NOT* to provide a nullable Jac
-        // that is indeed null alongside an Rhs that supports Duals,
-        // because the autodiff capability will not be utilized
-        // and that might raise confusion as to the loss of accuracy
-        if constexpr (hasNullableJac<F>){
-            return JacPolicy::Nullable;
-        } else {
-            return JacPolicy::Exact;
-        }
-    } else if (supportsDualRhs<F, 1, T, SD>) {
-        return JacPolicy::Autodiff;
-    } else {
-        return JacPolicy::Approx;
-    }
-}
 
 
 enum class StepResult : std::uint8_t {
@@ -450,9 +359,9 @@ bool jac_all_are_finite(const jacmat_t<T, SD>& J){
 }
 
 template<typename T, typename SD>
-T max_elem(const real_rhs_t<T, SD>& err){
+T max_elem(const real_state_t<T, SD>& err){
     T res{0};
-    for_each<typename SD::rhs_dtor>([&res](const T& xi){
+    for_each<typename SD::state_dtor>([&res](const T& xi){
         if (xi > res){
             res = xi;
         }
@@ -488,13 +397,31 @@ void set_variable_values(Duals& vars, const U& q){
     }, vars, q);
 }
 
+// A state of the system SD with the shape of the state q, e.g. for the buffers of states made from
+// a tolerance. Only its shape is set: its elements are what SD::state_dtor::resize_like leaves.
+template<typename T, typename SD, typename U>
+state_t<T, SD> state_like(const typename SD::template state_type<U>& q){
+    state_t<T, SD> out{};
+    SD::state_dtor::resize_like(out, q);
+    return out;
+}
+
 // An rhs-state of the system SD with the shape of the rhs at the state q, e.g. for the solvers'
 // buffers of rhs-states. Only its shape is set: its elements are what SD::resize_like leaves.
-template<typename SD, typename U>
-typename SD::template rhs_type<U> rhs_like(const typename SD::template state_type<U>& q){
-    typename SD::template rhs_type<U> out{};
+template<typename T, typename SD, typename U>
+rhs_t<T, SD> rhs_like(const typename SD::template state_type<U>& q){
+    rhs_t<T, SD> out{};
     SD::resize_like(out, q);
     return out;
+}
+
+// A Jacobian of the system SD at the state q, e.g. for the solvers' Jacobians. Only its shape is
+// set: its elements are what SD::JD::resize_like leaves.
+template<typename T, typename SD, typename U>
+jacmat_t<T, SD> jacmat_like(const typename SD::template state_type<U>& q){
+    jacmat_t<T, SD> J{};
+    SD::JD::resize_like(J, q);
+    return J;
 }
 
 template<typename F>

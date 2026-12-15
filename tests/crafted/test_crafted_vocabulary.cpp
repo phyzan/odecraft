@@ -48,14 +48,15 @@ TEMPLATE_TEST_CASE("Callables are type-erased", "[crafted][vocabulary]", ODECRAF
     STATIC_REQUIRE(std::is_same_v<objfun_t<T>, std::function<T(const T&, const State<T>&)>>);
     STATIC_REQUIRE(std::is_same_v<interp_t<T>, std::function<void(State<T>&, const T&)>>);
     STATIC_REQUIRE(std::is_same_v<observer_t<T>, std::function<bool(const T&, const State<T>&, const T*)>>);
-    STATIC_REQUIRE(std::is_same_v<ode_t<T>, ode::OdeData<rhsfunc_t<T>, jac_t<T>>>);
+    STATIC_REQUIRE(std::is_same_v<ode_t<T>, ode::StiffOdeSystem<T, SD, rhsfunc_t<T>, jac_t<T>>>);
+    STATIC_REQUIRE(ode_t<T>::hasNullableJac);
 
     // A system is written inline, and may leave its Jacobian out. Two components, as GCC 13 takes
     // the copy of a one-element array for out of bounds
-    const ode_t<T> system{.Rhs = [](State<T>& out, const T& t, const State<T>& q){ out[0] = t * q[0]; out[1] = q[0] + q[1]; }};
-    CHECK(system.Jac == nullptr);
+    const ode_t<T> system = define_ode<T>([](State<T>& out, const T& t, const State<T>& q){ out[0] = t * q[0]; out[1] = q[0] + q[1]; }, State<T>{T(1e-8), T(1e-8)});
+    CHECK_FALSE(system.has_jac());
     State<T> out = {T(0), T(0)};
-    system.Rhs(out, T(2), State<T>{T(3), T(4)});
+    system.rhs(out, T(2), State<T>{T(3), T(4)});
     CHECK(out[0] == T(6));
     CHECK(out[1] == T(7));
 }
@@ -87,7 +88,6 @@ TEST_CASE("set_mpreal_prec sets the precision of new multiprecision values", "[c
 
 TEST_CASE("The re-exported names are those of the header-only interface", "[crafted][vocabulary]"){
     STATIC_REQUIRE(std::is_same_v<StepResult, ode::StepResult>);
-    STATIC_REQUIRE(std::is_same_v<JacPolicy, ode::JacPolicy>);
     STATIC_REQUIRE(std::is_same_v<RootPolicy, ode::RootPolicy>);
     STATIC_REQUIRE(std::is_same_v<EventOptions, ode::EventOptions>);
     STATIC_REQUIRE(std::is_same_v<EventPolicy, ode::EventPolicy>);
@@ -95,7 +95,6 @@ TEST_CASE("The re-exported names are those of the header-only interface", "[craf
     STATIC_REQUIRE(std::is_same_v<Interval<double>, ode::interp::uni::Interval<double>>);
     STATIC_REQUIRE(std::is_same_v<Steppers, ode::Steppers>);
     STATIC_REQUIRE(std::is_same_v<tags::RK45, ode::tags::RK45>);
-    STATIC_REQUIRE(std::is_same_v<OdeData<rhsfunc_t<double>, jac_t<double>>, ode::OdeData<rhsfunc_t<double>, jac_t<double>>>);
     STATIC_REQUIRE(std::is_same_v<Vector<double, 3>, ode::Vector<double, 3>>);
 
     STATIC_REQUIRE(std::is_same_v<Allocation, ndspan::Allocation>);

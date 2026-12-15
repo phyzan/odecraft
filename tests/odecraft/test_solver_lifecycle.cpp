@@ -48,7 +48,7 @@ TEMPLATE_TEST_CASE("A new solver reports its initial conditions and settings", "
         const T min_step = 0;
         const T max_step = T(0.25);
         // Fixed-step steppers ignore the tolerances and step limits, and need a step
-        auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, t0, q0, tol.rtol, tol.atol, min_step, max_step, s.stepsize, -1);
+        auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, as_system<SD, T>(Oscillator{}, q0), t0, q0, tol.rtol, tol.atol, min_step, max_step, s.stepsize, -1);
 
         CHECK(solver.is_running());
         CHECK(solver.status() == StepperStatus::NewStep);
@@ -96,7 +96,7 @@ TEMPLATE_TEST_CASE("Invalid settings are rejected at construction", "[lifecycle]
         const auto q0 = Oscillator::at<SD>(T(0));
         const auto tol = uniform_tolerances<SD, T>(q0, T(1e-6));
         const auto build = [&](T min_step, T max_step, T stepsize, int dir){
-            return ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), q0, tol.rtol, tol.atol, min_step, max_step, stepsize, dir);
+            return ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, as_system<SD, T>(Oscillator{}, q0), T(0), q0, tol.rtol, tol.atol, min_step, max_step, stepsize, dir);
         };
         CHECK_THROWS_AS(build(T(0), T(0), T(0), 0), std::runtime_error);
         CHECK_THROWS_AS(build(T(0), T(0), T(0), 2), std::runtime_error);
@@ -107,7 +107,7 @@ TEMPLATE_TEST_CASE("Invalid settings are rejected at construction", "[lifecycle]
 
         // Events need a policy with event support
         auto events = ode::make_event_list<T, state_t<T, SD>>(ode::make_periodic_event<T, state_t<T, SD>>("tick", T(1)));
-        CHECK_THROWS_AS((ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), q0, tol.rtol, tol.atol, T(0), T(0), T(0), 1, std::move(events))), std::invalid_argument);
+        CHECK_THROWS_AS((ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, as_system<SD, T>(Oscillator{}, q0), T(0), q0, tol.rtol, tol.atol, T(0), T(0), T(0), 1, std::move(events))), std::invalid_argument);
     });
 }
 
@@ -408,7 +408,7 @@ TEMPLATE_TEST_CASE("A solver evaluates its system and prints its state", "[lifec
     auto solver = oscillator_solver<tags::RK45, SD>(T(0));
     REQUIRE(solver.advance_until(T(0.5)));
 
-    auto out = ode::rhs_like<SD>(solver.vector_new());
+    auto out = ode::rhs_like<T, SD>(solver.vector_new());
     solver.rhs(out, T(0), make_state<SD, T>({2, 3}));
     CHECK(same_state<SD>(out, make_rhs<SD, T>({3, -2})));
 

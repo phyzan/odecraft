@@ -111,32 +111,33 @@ pbox::Box<ODE<double, FieldSD<NDIM>>> VectorField<Derived, NDIM, AS_VIRTUAL>::ge
     using State = FieldState<NDIM>;
     using RhsState = rhs_t<double, FieldSD<NDIM>>;
     using RealState = real_state_t<double, FieldSD<NDIM>>;
-    using RealRhs = real_rhs_t<double, FieldSD<NDIM>>;
     using Result = pbox::Box<ODE<double, FieldSD<NDIM>>>;
     const size_t nd = this->ndim();
     State q0(x0, nd);
     RealState rtol_state = detail::uniform_state<NDIM>(nd, rtol);
-    RealRhs atol_state = detail::uniform_state<NDIM>(nd, atol);
+    RealState atol_state = detail::uniform_state<NDIM>(nd, atol);
+    // The typical size of the coordinates, for the finite differences of the implicit steppers: a
+    // field knows no extent of its own, so a unit one
+    const RealState scale = detail::uniform_state<NDIM>(nd, 1.0);
 
     // S is the tag of the stepper with id `method`
     return Steppers::from_stepper<Result>(method, [&]<typename S>() -> Result {
         if (normalized){
             return pbox::make_box<ODE<double, FieldSD<NDIM>>>(
                 S{},
-                OdeData{
+                define_ode_system<double, FieldSD<NDIM>>(
                     [this](RhsState& out, double t, const State& q){
                         THIS->OdeFuncNorm(out.data(), t, q.data());
-                    },},
+                    }, scale),
                     0.0, std::move(q0), std::move(rtol_state), std::move(atol_state), min_step, max_step, stepsize, direction, EventList<double, State>{}
                 );
         } else {
             return pbox::make_box<ODE<double, FieldSD<NDIM>>>(
                 S{},
-                OdeData{
+                define_ode_system<double, FieldSD<NDIM>>(
                     [this](RhsState& out, double t, const State& q){
                         THIS->OdeFunc(out.data(), t, q.data());
-                    },
-                },
+                    }, scale),
                 0.0, std::move(q0), std::move(rtol_state), std::move(atol_state), min_step, max_step, stepsize, direction, EventList<double, State>{}
                 );
         }

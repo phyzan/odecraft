@@ -24,6 +24,7 @@
 
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 /// @brief The scalar types the compiled library ships, for TEMPLATE_TEST_CASE.
@@ -78,20 +79,20 @@ oc::State<T> at(const T& t){
 
 /// @brief Its system, with its Jacobian or without one, which leaves it to finite differences.
 template<typename T>
-oc::ode_t<T> system(bool with_jacobian = true){
-    oc::ode_t<T> ode{.Rhs = [](oc::State<T>& out, T /*t*/, const oc::State<T>& q){
-        out[0] = q[1];
-        out[1] = -q[0];
-    }};
+oc::ode_t<T> system(bool with_jacobian = true, const T& scale = T(1)){
+    oc::jac_t<T> jac = nullptr;
     if (with_jacobian){
-        ode.Jac = [](oc::JacMat<T>& J, T /*t*/, const oc::State<T>& /*q*/){
+        jac = [](oc::JacMat<T>& J, T /*t*/, const oc::State<T>& /*q*/){
             J(0, 0) = 0;
             J(0, 1) = 1;
             J(1, 0) = -1;
             J(1, 1) = 0;
         };
     }
-    return ode;
+    return oc::define_ode<T>([](oc::State<T>& out, T /*t*/, const oc::State<T>& q){
+        out[0] = q[1];
+        out[1] = -q[0];
+    }, std::move(jac), oc::State<T>{scale, scale});
 }
 
 } // namespace oscillator
@@ -101,20 +102,20 @@ oc::ode_t<T> system(bool with_jacobian = true){
 namespace saddle {
 
 template<typename T>
-oc::ode_t<T> system(bool with_jacobian = true){
-    oc::ode_t<T> ode{.Rhs = [](oc::State<T>& out, T /*t*/, const oc::State<T>& q){
-        out[0] = q[0];
-        out[1] = -q[1];
-    }};
+oc::ode_t<T> system(bool with_jacobian = true, const T& scale = T(1)){
+    oc::jac_t<T> jac = nullptr;
     if (with_jacobian){
-        ode.Jac = [](oc::JacMat<T>& J, T /*t*/, const oc::State<T>& /*q*/){
+        jac = [](oc::JacMat<T>& J, T /*t*/, const oc::State<T>& /*q*/){
             J(0, 0) = 1;
             J(0, 1) = 0;
             J(1, 0) = 0;
             J(1, 1) = -1;
         };
     }
-    return ode;
+    return oc::define_ode<T>([](oc::State<T>& out, T /*t*/, const oc::State<T>& q){
+        out[0] = q[0];
+        out[1] = -q[1];
+    }, std::move(jac), oc::State<T>{scale, scale});
 }
 
 /// @brief The finite-time exponent after a time `elapsed` (negative backward) from the deviation

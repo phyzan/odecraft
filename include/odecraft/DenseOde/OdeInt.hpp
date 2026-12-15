@@ -46,12 +46,11 @@ public:
     using State = state_t<T, SD>;
     using RhsState = rhs_t<T, SD>;
     using RealState = real_state_t<T, SD>;
-    using RealRhs = real_rhs_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
 
     // Stepper is the tag of the stepper to integrate with, e.g. tags::RK45{}
-    template<typename Stepper, hasRhsFunc<T, State, RhsState> OdeType>
-    ODE(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
+    template<typename Stepper, typename OdeSys>
+    ODE(Stepper /*stepper*/, OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
 
     /**
      * @brief A driver of a solver made elsewhere, which it takes over. The solver may already be
@@ -71,7 +70,7 @@ public:
 
     void                        Jac(JacMat& out, const T& t, const State& q) const;
 
-    void                        Jac(JacMat& out, const T& t, const State& q, const RhsState& dq) const;
+    void                        Jac(JacMat& out, const T& t, const State& q, const State& dq) const;
 
     virtual std::unique_ptr<ODE<T, SD>>  clone() const;
 
@@ -149,8 +148,8 @@ protected:
     std::vector<size_t> cached_idx_;
     double runtime_ = 0;
 
-    template<typename Stepper, hasRhsFunc<T, State, RhsState> OdeType>
-    void    init(Stepper /*stepper*/, OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
+    template<typename Stepper, typename OdeSys>
+    void    init(Stepper /*stepper*/, OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
 
     void    init(BoxedSolver<T, SD, UtilPolicy::RichVirtual> stepper);
 

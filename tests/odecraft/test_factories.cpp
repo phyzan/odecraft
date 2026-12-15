@@ -33,7 +33,7 @@ TEMPLATE_TEST_CASE("getSolver builds a stepper for every policy", "[factories]",
             const auto check_policy = [&]<SolverPolicy SP, typename VirtualBase, typename CloneType>(){
                 auto solver = make_solver<Stepper, SD, SP>(Oscillator{}, T(0), Oscillator::at<SD>(T(0)));
                 using Solver = decltype(solver);
-                STATIC_REQUIRE(std::is_same_v<Solver, typename Stepper::template type<T, SD, Oscillator, SP>>);
+                STATIC_REQUIRE(std::is_same_v<Solver, typename Stepper::template type<T, SD, system_t<SD, T, Oscillator>, SP>>);
                 STATIC_REQUIRE(Solver::Policy == SP);
                 STATIC_REQUIRE(std::is_same_v<typename Solver::virtual_base, VirtualBase>);
                 STATIC_REQUIRE(std::is_same_v<typename Solver::clone_type, std::conditional_t<std::is_void_v<CloneType>, Solver, CloneType>>);
@@ -55,10 +55,10 @@ TEMPLATE_TEST_CASE("The boxing factories put a solver behind its interface", "[f
     for_each_type<StateKinds<2>>([]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
             const Setup<T, SD> s;
-            ode::BoxedSolver<T, SD, UtilPolicy::Virtual> plain = ode::make_vsolver<SD>(tags::DOP853{}, Oscillator{}, s.t0, s.q0, s.tol.rtol, s.tol.atol);
-            ode::BoxedSolver<T, SD, UtilPolicy::RichVirtual> rich = ode::make_rich_vsolver<SD>(tags::BDF{}, Oscillator{}, s.t0, s.q0, s.tol.rtol, s.tol.atol,
+            ode::BoxedSolver<T, SD, UtilPolicy::Virtual> plain = ode::make_vsolver<SD>(tags::DOP853{}, as_system<SD, T>(Oscillator{}, s.q0), s.t0, s.q0, s.tol.rtol, s.tol.atol);
+            ode::BoxedSolver<T, SD, UtilPolicy::RichVirtual> rich = ode::make_rich_vsolver<SD>(tags::BDF{}, as_system<SD, T>(Oscillator{}, s.q0), s.t0, s.q0, s.tol.rtol, s.tol.atol,
                 T(0), T(0), T(0), 1, ode::make_event_list<T, state_t<T, SD>>(ode::make_periodic_event<T, state_t<T, SD>>("tick", T(0.5))));
-            ode::BoxedSolver<T, SD, UtilPolicy::Virtual> generic = ode::make_solver<UtilPolicy::Virtual, SD>(tags::RK23{}, Oscillator{}, s.t0, s.q0, s.tol.rtol, s.tol.atol);
+            ode::BoxedSolver<T, SD, UtilPolicy::Virtual> generic = ode::make_solver<UtilPolicy::Virtual, SD>(tags::RK23{}, as_system<SD, T>(Oscillator{}, s.q0), s.t0, s.q0, s.tol.rtol, s.tol.atol);
 
             CHECK(plain->get_method() == "DOP853");
             CHECK(rich->get_method() == "BDF");
@@ -85,8 +85,8 @@ TEMPLATE_TEST_CASE("A catalog builds the stepper an id names", "[factories][cata
         CAPTURE(name);
         // The fixed-step ones need a step
         const T step = (name == "Euler" || name == "RK4") ? T(1e-3) : T(0);
-        ode::BoxedSolver<T, SD, UtilPolicy::RichVirtual> rich = Ids::make<UtilPolicy::RichVirtual, SD>(id, Oscillator{}, s.t0, s.q0, s.tol.rtol, s.tol.atol, T(0), T(0), step);
-        ode::BoxedSolver<T, SD, UtilPolicy::Virtual> plain = Ids::make<UtilPolicy::Virtual, SD>(id, Oscillator{}, s.t0, s.q0, s.tol.rtol, s.tol.atol, T(0), T(0), step);
+        ode::BoxedSolver<T, SD, UtilPolicy::RichVirtual> rich = Ids::make<UtilPolicy::RichVirtual, SD>(id, as_system<SD, T>(Oscillator{}, s.q0), s.t0, s.q0, s.tol.rtol, s.tol.atol, T(0), T(0), step);
+        ode::BoxedSolver<T, SD, UtilPolicy::Virtual> plain = Ids::make<UtilPolicy::Virtual, SD>(id, as_system<SD, T>(Oscillator{}, s.q0), s.t0, s.q0, s.tol.rtol, s.tol.atol, T(0), T(0), step);
         CHECK(rich->get_method() == name);
         CHECK(plain->get_method() == name);
         REQUIRE(rich->do_advance_until(T(0.5)));
@@ -100,16 +100,16 @@ TEMPLATE_TEST_CASE("A stepper declared outside the library is chosen like the bu
     const Setup<T, SD> s;
     STATIC_REQUIRE(tags::RenamedRK45::name == "RenamedRK45");
 
-    auto solver = ode::getSolver<SD, SolverPolicy::Static>(tags::RenamedRK45{}, Oscillator{}, s.t0, s.q0, s.tol.rtol, s.tol.atol);
+    auto solver = ode::getSolver<SD, SolverPolicy::Static>(tags::RenamedRK45{}, as_system<SD, T>(Oscillator{}, s.q0), s.t0, s.q0, s.tol.rtol, s.tol.atol);
     CHECK(solver.method() == "RenamedRK45");
     REQUIRE(solver.advance_until(T(1)));
     CHECK_THAT(max_error<SD>(current_state(solver), Oscillator::at<SD>(T(1))), IsAtMost(settings<tags::RK45, T>().error));
 
     using Mine = ode::Catalog<tags::RK45, tags::RenamedRK45>;
-    auto boxed = Mine::make<UtilPolicy::RichVirtual, SD>(Mine::getID("RenamedRK45"), Oscillator{}, s.t0, s.q0, s.tol.rtol, s.tol.atol);
+    auto boxed = Mine::make<UtilPolicy::RichVirtual, SD>(Mine::getID("RenamedRK45"), as_system<SD, T>(Oscillator{}, s.q0), s.t0, s.q0, s.tol.rtol, s.tol.atol);
     CHECK(boxed->get_method() == "RenamedRK45");
     CHECK(boxed->clone()->get_method() == "RenamedRK45");
-    CHECK(ode::make_rich_vsolver<SD>(tags::RenamedRK45{}, Oscillator{}, s.t0, s.q0, s.tol.rtol, s.tol.atol)->get_method() == "RenamedRK45");
+    CHECK(ode::make_rich_vsolver<SD>(tags::RenamedRK45{}, as_system<SD, T>(Oscillator{}, s.q0), s.t0, s.q0, s.tol.rtol, s.tol.atol)->get_method() == "RenamedRK45");
 }
 
 
@@ -124,8 +124,8 @@ TEMPLATE_TEST_CASE("The virtual interface reaches every method of a solver", "[f
                     ode::make_precise_event<T, State>("x = 0", [](const T& /*t*/, const State& q) -> T { return q[0]; }, T(0)));
             };
             // The boxed solver against the same one held by its concrete type, moved in lockstep
-            auto concrete = ode::getSolver<SD, SolverPolicy::RichVirtual>(tags::RK45{}, Oscillator{}, s.t0, s.q0, s.tol.rtol, s.tol.atol, T(0), T(0), T(0), 1, events());
-            ode::BoxedSolver<T, SD, UtilPolicy::RichVirtual> boxed = ode::make_rich_vsolver<SD>(tags::RK45{}, Oscillator{}, s.t0, s.q0, s.tol.rtol, s.tol.atol, T(0), T(0), T(0), 1, events());
+            auto concrete = ode::getSolver<SD, SolverPolicy::RichVirtual>(tags::RK45{}, as_system<SD, T>(Oscillator{}, s.q0), s.t0, s.q0, s.tol.rtol, s.tol.atol, T(0), T(0), T(0), 1, events());
+            ode::BoxedSolver<T, SD, UtilPolicy::RichVirtual> boxed = ode::make_rich_vsolver<SD>(tags::RK45{}, as_system<SD, T>(Oscillator{}, s.q0), s.t0, s.q0, s.tol.rtol, s.tol.atol, T(0), T(0), T(0), 1, events());
             ode::OdeRichSolver<T, SD>& solver = *boxed;
 
             const auto same_as_concrete = [&](){
@@ -158,15 +158,15 @@ TEMPLATE_TEST_CASE("The virtual interface reaches every method of a solver", "[f
                 CHECK(solver.get_method() == "RK45");
                 CHECK(solver.get_auto_step() == concrete.auto_step());
                 CHECK(solver.get_auto_step(T(1), s.q0) == concrete.auto_step(T(1), s.q0));
-                auto out = ode::rhs_like<SD>(s.q0);
+                auto out = ode::rhs_like<T, SD>(s.q0);
                 solver.get_rhs(out, T(0), make_state<SD, T>({2, 3}));
                 CHECK(same_state<SD>(out, make_rhs<SD, T>({3, -2})));
                 auto J = make_jacmat<SD, T>(s.q0), J_concrete = J;
                 solver.get_jac(J, T(0), s.q0);
                 concrete.jac(J_concrete, T(0), s.q0);
                 CHECK(max_matrix_error(J, J_concrete, 2).value == 0);
-                solver.get_jac(J, T(0), s.q0, uniform_rhs_like<SD, T>(s.q0, T(1e-3)));
-                concrete.jac(J_concrete, T(0), s.q0, uniform_rhs_like<SD, T>(s.q0, T(1e-3)));
+                solver.get_jac(J, T(0), s.q0, uniform_like<SD, T>(s.q0, T(1e-3)));
+                concrete.jac(J_concrete, T(0), s.q0, uniform_like<SD, T>(s.q0, T(1e-3)));
                 CHECK(max_matrix_error(J, J_concrete, 2).value == 0);
                 std::ostringstream text;
                 text << std::setprecision(5);

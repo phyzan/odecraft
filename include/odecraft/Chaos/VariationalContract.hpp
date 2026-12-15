@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -19,44 +20,44 @@ inline constexpr bool holds_references<std::tuple<E...>> = (std::is_lvalue_refer
 
 } // namespace ode::contracts::detail
 
-// A state and its variation, of the State Descriptors MD and VD of VarST below
-template<typename Main, typename Variation = Main>
+// A state and its variation, both of the State Descriptor MD of VarST below
+template<typename Main>
 struct VarState{
     Main main;
-    Variation variation;
+    Main variation;
 };
 
-// The State Descriptor of a pair of states: `.main` one of MD, `.variation` one of VD
-template<typename MD, typename VD = MD>
+// The State Descriptor of a pair of states of MD, `.main` and `.variation`
+template<typename MD>
 struct VarST{
 
     template<typename S>
-    using state_type = VarState<typename MD::template state_type<S>, typename VD::template state_type<S>>;
+    using state_type = VarState<typename MD::template state_type<S>>;
 
     template<typename To, typename From>
     static void resize_like(state_type<To>& dst, const state_type<From>& ref){
         MD::resize_like(dst.main, ref.main);
-        VD::resize_like(dst.variation, ref.variation);
+        MD::resize_like(dst.variation, ref.variation);
     }
 
     template<typename F, typename First, typename... Rest>
     static void for_each(F&& f, First&& proto, Rest&&... rest){
         // Forwarding the state, then taking its member, keeps its constness and value category
         ode::for_each<MD>(f, std::forward<First>(proto).main, std::forward<Rest>(rest).main...);
-        ode::for_each<VD>(f, std::forward<First>(proto).variation, std::forward<Rest>(rest).variation...);
+        ode::for_each<MD>(f, std::forward<First>(proto).variation, std::forward<Rest>(rest).variation...);
     }
 
     template<typename F, typename First, typename... Rest>
     static bool all_true(F&& f, First&& proto, Rest&&... rest){
         // if false for the main parts, then it wont even check the variations
         return ode::all_true<MD>(f, std::forward<First>(proto).main, std::forward<Rest>(rest).main...)
-            && ode::all_true<VD>(f, std::forward<First>(proto).variation, std::forward<Rest>(rest).variation...);
+            && ode::all_true<MD>(f, std::forward<First>(proto).variation, std::forward<Rest>(rest).variation...);
     }
 
     template<typename V>
     static std::ostream& console(std::ostream& out, const state_type<V>& state){
         MD::console(out, state.main) << "\n";
-        return VD::console(out, state.variation);
+        return MD::console(out, state.variation);
     }
 
 };
@@ -69,13 +70,13 @@ The System Descriptor of the variational equations of the system SD:
     d(delta_q)/dt = J(t, q) * delta_q
 
 The state is (q, delta_q), and its rhs (f, J*delta_q). The deviation vector delta_q is a
-displacement of q, like f, so it is an rhs-state of SD: the state is VarST<ST, RD>, and the
-rhs VarST<RD>.
+displacement of q, in its units, so it is a state of SD: the state is VarST<SD::state_dtor>, and the
+rhs VarST<SD::rhs_dtor>.
 */
 template<typename SD>
 struct VarSD{
 
-    using state_dtor = VarST<typename SD::state_dtor, typename SD::rhs_dtor>;
+    using state_dtor = VarST<typename SD::state_dtor>;
     using rhs_dtor = VarST<typename SD::rhs_dtor>;
 
     template<typename S>
@@ -92,8 +93,7 @@ struct VarSD{
         return SD::norm_sqr(value);
     }
 
-    // The mains through SD's mixed loop, then the variations, rhs-states of SD in states and
-    // rhs-states alike, through SD's rhs_dtor: f takes the elements in the same order for both
+    // The mains through SD's mixed loop, then the variations through it again
     template<typename F, typename SP, typename RP, typename... Q, typename... R>
     static void mixed_for_each(F&& f, SP&& state_proto, RP&& rhs_proto, std::tuple<Q...> states, std::tuple<R...> rhs_states){
         std::apply([&](auto&&... q){
@@ -101,8 +101,9 @@ struct VarSD{
                 ode::mixed_for_each<SD>(f,
                     std::forward_as_tuple(std::forward<SP>(state_proto).main, std::forward<decltype(q)>(q).main...),
                     std::forward_as_tuple(std::forward<RP>(rhs_proto).main, std::forward<decltype(r)>(r).main...));
-                ode::for_each<typename SD::rhs_dtor>(f, std::forward<SP>(state_proto).variation, std::forward<decltype(q)>(q).variation...,
-                    std::forward<RP>(rhs_proto).variation, std::forward<decltype(r)>(r).variation...);
+                ode::mixed_for_each<SD>(f,
+                    std::forward_as_tuple(std::forward<SP>(state_proto).variation, std::forward<decltype(q)>(q).variation...),
+                    std::forward_as_tuple(std::forward<RP>(rhs_proto).variation, std::forward<decltype(r)>(r).variation...));
             }, std::move(rhs_states));
         }, std::move(states));
     }
@@ -110,7 +111,7 @@ struct VarSD{
     template<typename To, typename From>
     static void resize_like(rhs_type<To>& dst, const state_type<From>& ref){
         SD::resize_like(dst.main, ref.main);
-        SD::rhs_dtor::resize_like(dst.variation, ref.variation);
+        SD::resize_like(dst.variation, ref.variation);
     }
 
 
@@ -131,6 +132,13 @@ struct VarSD{
         static void resize_like(jacobian_matrix<S>& J, const state_type<From>& ref){
             SD::JD::resize_like(J[0], ref.main);
             SD::JD::resize_like(J[1], ref.main);
+        }
+
+        // Block by block, both blocks of every matrix together
+        template<typename F, typename First, typename... Rest>
+        static void for_each(F&& f, First&& jacmat, Rest&&... rest){
+            ode::for_each<typename SD::JD>(f, jacmat[0], rest[0]...);
+            ode::for_each<typename SD::JD>(f, jacmat[1], rest[1]...);
         }
 
         // Block by block, both blocks of every matrix together
@@ -177,7 +185,7 @@ struct VarSD{
             // out = J*v: out.main = J*v.main, out.variation = dJ/dq*delta_q*v.main + J*v.variation.
             // out must not be v.
             template<typename T>
-            static void dot(rhs_type<value_type<T>>& out, const jacobian_matrix<value_type<T>>& J, const rhs_type<value_type<T>>& v){
+            static void dot(rhs_type<value_type<T>>& out, const jacobian_matrix<value_type<T>>& J, const state_type<value_type<T>>& v){
                 SD::JD::linalg::dot(out.main, J[0], v.main);
                 SD::JD::linalg::dot(out.variation, J[1], v.main);
                 SD::JD::linalg::dot_add(out.variation, T(1), J[0], v.variation);
@@ -185,7 +193,7 @@ struct VarSD{
 
             // out += a*J*v, as dot. out must not be v.
             template<typename T>
-            static void dot_add(rhs_type<value_type<T>>& out, const T& a, const jacobian_matrix<value_type<T>>& J, const rhs_type<value_type<T>>& v){
+            static void dot_add(rhs_type<value_type<T>>& out, const T& a, const jacobian_matrix<value_type<T>>& J, const state_type<value_type<T>>& v){
                 SD::JD::linalg::dot_add(out.main, a, J[0], v.main);
                 SD::JD::linalg::dot_add(out.variation, a, J[1], v.main);
                 SD::JD::linalg::dot_add(out.variation, a, J[0], v.variation);
@@ -209,16 +217,13 @@ struct VarSD{
                 return SD::JD::linalg::lu_factor(A[0], piv);
             }
 
-            // Block forward substitution: A x.main = b.main, then A x.variation = b.variation - C x.main.
-            // x may be b.
+            // Block forward substitution: A x.main = b.main, then A x.variation = b.variation - C x.main,
+            // whose right-hand side is formed in b.variation. x may be b, where SD's lu_solve allows it.
             template<typename T>
-            static void lu_solve(rhs_type<value_type<T>>& x, const jacobian_matrix<value_type<T>>& LU, const pivots_type& piv, const rhs_type<value_type<T>>& b){
+            static void lu_solve(state_type<value_type<T>>& x, const jacobian_matrix<value_type<T>>& LU, const pivots_type& piv, rhs_type<value_type<T>>& b){
                 SD::JD::linalg::lu_solve(x.main, LU[0], piv, b.main);
-                if (&x != &b){
-                    copy_state<typename SD::rhs_dtor>(x.variation, b.variation);
-                }
-                SD::JD::linalg::dot_add(x.variation, T(-1), LU[1], x.main);
-                SD::JD::linalg::lu_solve(x.variation, LU[0], piv, x.variation);
+                SD::JD::linalg::dot_add(b.variation, T(-1), LU[1], x.main);
+                SD::JD::linalg::lu_solve(x.variation, LU[0], piv, b.variation);
             }
 
         };

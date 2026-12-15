@@ -45,7 +45,7 @@ namespace detail{
 template<typename T, typename SD, typename Atab, typename Ctab, typename Etab, typename RhsFn>
 T dop853_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, const state_t<T, SD>& q,
                    std::array<rhs_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, state_t<T, SD>& r,
-                   const real_state_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol,
+                   const real_state_t<T, SD>& rtol, const real_state_t<T, SD>& atol,
                    const Atab& A, const Ctab& C, const Etab& E3, const Etab& E5, RhsFn&& rhs);
 
 /// @brief DOP853's combined 3rd/5th order embedded error norm (Hairer, Norsett & Wanner), of the
@@ -53,7 +53,7 @@ T dop853_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, 
 template<typename T, typename SD, typename Etab>
 T dop853_error_norm(const std::array<rhs_t<T, SD>, DOP_COEFS<T>::N_STAGES_EXT>& K, const Etab& E3, const Etab& E5,
                     const state_t<T, SD>& q, const state_t<T, SD>& q_new, cache_t<T> h,
-                    const real_state_t<T, SD>& rtol, const real_rhs_t<T, SD>& atol);
+                    const real_state_t<T, SD>& rtol, const real_state_t<T, SD>& atol);
 
 /// @brief The dense output at t of the step [t1, t2] that starts at y1, from its coefficients F,
 /// rhs-states: the first is y2 - y1.
@@ -64,19 +64,18 @@ void coef_mat_interp_dop853(state_t<T, SD>& result, const T& t, const T& t1, con
 } // namespace ode::detail
 
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived = void>
-class DOP853 : public detail::BaseDispatcher<GetDerived<DOP853<T, SD, OdeType, SP, Derived>, Derived>, T, SD, OdeType, SP>{
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
+class DOP853 : public detail::BaseDispatcher<GetDerived<DOP853<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>{
 
     ODECRAFT_DERIVED_STEPPER;
 
-    using Base = detail::BaseDispatcher<GetDerived<DOP853<T, SD, OdeType, SP, Derived>, Derived>, T, SD, OdeType, SP>;
+    using Base = detail::BaseDispatcher<GetDerived<DOP853<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>;
     using Coefs = DOP_COEFS<T>;
 
 public:
     using State = state_t<T, SD>;
     using RhsState = rhs_t<T, SD>;
     using RealState = real_state_t<T, SD>;
-    using RealRhs = real_rhs_t<T, SD>;
 
     static constexpr size_t N_STAGES       = Coefs::N_STAGES;       // 12
     static constexpr size_t N_STAGES_EXT   = Coefs::N_STAGES_EXT;   // 16: the FSAL stage, then 3 for dense output only
@@ -85,7 +84,7 @@ public:
     static constexpr int    ERR_EST_ORDER  = Coefs::ERR_EST_ORDER;  // 7
     static constexpr bool   IS_IMPLICIT    = false;
 
-    DOP853(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    DOP853(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
 
     DEFAULT_RULE_OF_FOUR(DOP853)
 

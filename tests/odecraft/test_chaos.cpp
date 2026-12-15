@@ -21,19 +21,25 @@ real_state_t<T, VarSD<SD>> var_rtol(const T& value){
     return uniform_like<VarSD<SD>, T>(make_var_state<SD, T>({0, 0}, {0, 0}), value);
 }
 
-/// @brief The absolute tolerance of a variational solver, `value` for each component of the errors
-/// of the state and of its deviation.
+/// @brief The absolute tolerance of a variational solver, `value` for each coordinate of the state
+/// and each component of its deviation.
 template<typename SD, typename T>
-real_rhs_t<T, VarSD<SD>> var_atol(const T& value){
-    return uniform_rhs_like<VarSD<SD>, T>(make_var_state<SD, T>({0, 0}, {0, 0}), value);
+real_state_t<T, VarSD<SD>> var_atol(const T& value){
+    return var_rtol<SD>(value);
+}
+
+/// @brief The ode system of the saddle problem, for states of SD.
+template<typename SD, typename T, typename Problem>
+auto saddle_system(Problem problem){
+    return as_system<SD, T>(std::move(problem), make_state<SD, T>({1, 1}));
 }
 
 /// @brief A variational solver of the saddle from q = (1, 1), deviation d0, renormalized every `period`.
-template<typename Stepper, typename SD, SolverPolicy SP = SolverPolicy::Static, typename T, typename OdeType>
-auto saddle_solver(OdeType ode, int dir, const rhs_t<T, SD>& d0, const T& period, ode::EventList<T, var_state_t<SD, T>> events = {}){
+template<typename Stepper, typename SD, SolverPolicy SP = SolverPolicy::Static, typename T, typename Problem>
+auto saddle_solver(Problem problem, int dir, const state_t<T, SD>& d0, const T& period, ode::EventList<T, var_state_t<SD, T>> events = {}){
     const Settings<T> s = settings<Stepper, T>();
     const auto q0 = var_state_t<SD, T>{.main = make_state<SD, T>({1, 1}), .variation = d0};
-    return chaos::getVariationalSolver<SP, SD>(Stepper{}, std::move(ode), T(0), q0, period, var_rtol<SD>(s.rtol), var_atol<SD>(s.atol),
+    return chaos::getVariationalSolver<SP, SD>(Stepper{}, saddle_system<SD, T>(std::move(problem)), T(0), q0, period, var_rtol<SD>(s.rtol), var_atol<SD>(s.atol),
         T(0), T(0), s.stepsize, dir, std::move(events));
 }
 
@@ -42,7 +48,7 @@ template<typename SD, typename T>
 chaos::VariationalODE<T, SD> saddle_driver(int dir){
     using VarState = var_state_t<SD, T>;
     const Settings<T> s = settings<tags::RK45, T>();
-    return chaos::VariationalODE<T, SD>(tags::RK45{}, Saddle{}, T(0), make_var_state<SD, T>({1, 1}, {0.6, 0.8}), T(0.5),
+    return chaos::VariationalODE<T, SD>(tags::RK45{}, saddle_system<SD, T>(Saddle{}), T(0), make_var_state<SD, T>({1, 1}, {0.6, 0.8}), T(0.5),
         var_rtol<SD>(s.rtol), var_atol<SD>(s.atol), T(0), T(0), T(0), dir,
         ode::make_event_list<T, VarState>(ode::make_periodic_event<T, VarState>("tick", T(1))));
 }
@@ -54,26 +60,27 @@ double lyapunov_accuracy(){
     return 20 * settings<Stepper, T>().error;
 }
 
-/// @brief What a differenced Jacobian adds to that. A difference with steps of sqrt(epsilon) is
-/// off by about sqrt(epsilon) relative to the Jacobian, and so is the exponent it drives.
+/// @brief What differenced derivatives add to that. J*dq, a central difference with steps of
+/// cbrt(epsilon), is off by about epsilon^(2/3), and so is the exponent it drives: dJ/dq*dq, off by
+/// about sqrt(epsilon), only enters the iterations of the implicit steppers, not their solution.
 template<typename T>
 double difference_accuracy(){
-    return 10 * std::sqrt(epsilon<T>());
+    return 10 * std::pow(epsilon<T>(), 2.0/3);
 }
 
-/// @brief The Euclidean norm of an rhs-state of SD, e.g. a deviation vector, computed in T.
-template<typename SD, typename T, typename Rhs>
-T norm_of(const Rhs& v){
+/// @brief The Euclidean norm of a state of SD, e.g. a deviation vector, computed in T.
+template<typename SD, typename T, typename State>
+T norm_of(const State& v){
     T sum = 0;
-    ode::for_each<typename SD::rhs_dtor>([&sum](const auto& x){ sum += x * x; }, v);
+    ode::for_each<typename SD::state_dtor>([&sum](const auto& x){ sum += x * x; }, v);
     return sqrt(sum);
 }
 
 /// @brief Integrates for 3 time units in direction `dir`, and compares the exponent with the exact one.
-template<typename Stepper, typename SD, typename T, typename OdeType>
+template<typename Stepper, typename SD, typename T, typename Problem>
 void check_lyapunov_exponent(int dir, double bound){
     CAPTURE(dir);
-    auto solver = saddle_solver<Stepper, SD>(OdeType{}, dir, make_rhs<SD, T>({0.6, 0.8}), T(0.5));
+    auto solver = saddle_solver<Stepper, SD>(Problem{}, dir, make_state<SD, T>({0.6, 0.8}), T(0.5));
     const T span = T(3 * dir);
     REQUIRE(solver.advance_until(span));
     CHECK(solver.elapsed_time() == span);
@@ -139,7 +146,7 @@ TEMPLATE_TEST_CASE("A deviation along the unstable direction stretches by e per 
     for (int dir : {1, -1}){
         CAPTURE(dir);
         // Forward the deviation grows along (1, 0), backward along (0, 1): |d| = e^|t| either way
-        const auto d0 = dir == 1 ? make_rhs<SD, T>({1, 0}) : make_rhs<SD, T>({0, 1});
+        const auto d0 = dir == 1 ? make_state<SD, T>({1, 0}) : make_state<SD, T>({0, 1});
         auto solver = saddle_solver<tags::RK45, SD>(Saddle{}, dir, d0, T(0.5));
         CHECK(solver.period() == T(0.5));
         CHECK(solver.lyapunov_exponent() == T(0));   // nothing to estimate from yet
@@ -171,7 +178,7 @@ TEMPLATE_TEST_CASE("Every integration routine gives the same Lyapunov exponent",
     using VarState = var_state_t<SD, T>;
     const double tol = lyapunov_accuracy<tags::RK45, T>();
     const T exact = Saddle::lyapunov_exponent(T(3), T(0.6), T(0.8));
-    auto solver = saddle_solver<tags::RK45, SD, SolverPolicy::RichStatic>(Saddle{}, 1, make_rhs<SD, T>({0.6, 0.8}), T(0.5),
+    auto solver = saddle_solver<tags::RK45, SD, SolverPolicy::RichStatic>(Saddle{}, 1, make_state<SD, T>({0.6, 0.8}), T(0.5),
         ode::make_event_list<T, VarState>(ode::make_periodic_event<T, VarState>("tick", T(0.7))));
 
     SECTION("advance"){
@@ -215,9 +222,9 @@ TEMPLATE_TEST_CASE("A variational solver restarts clones and refuses what it can
     using VarState = var_state_t<SD, T>;
     const double tol = lyapunov_accuracy<tags::RK45, T>();
     const double roundoff = 4 * epsilon<T>();
-    auto solver = saddle_solver<tags::RK45, SD>(Saddle{}, 1, make_rhs<SD, T>({3, 4}), T(0.5));
+    auto solver = saddle_solver<tags::RK45, SD>(Saddle{}, 1, make_state<SD, T>({3, 4}), T(0.5));
     // The deviation is normalized when the solver is built
-    CHECK_THAT(max_error<SD>(solver.vector_ics().variation, make_rhs<SD, T>({T(T(3) / T(5)), T(T(4) / T(5))})), IsAtMost(roundoff));
+    CHECK_THAT(max_error<SD>(solver.vector_ics().variation, make_state<SD, T>({T(T(3) / T(5)), T(T(4) / T(5))})), IsAtMost(roundoff));
     REQUIRE(solver.advance_until(T(2)));
 
     SECTION("Reset starts the estimate over"){
@@ -229,7 +236,7 @@ TEMPLATE_TEST_CASE("A variational solver restarts clones and refuses what it can
     }
     SECTION("SetICs normalizes the new deviation, and refuses a zero one"){
         REQUIRE(solver.SetICs(T(1), make_var_state<SD, T>({1, 1}, {0, 5}), T(0)));
-        CHECK_THAT(max_error<SD>(solver.vector_ics().variation, make_rhs<SD, T>({0, 1})), IsAtMost(roundoff));
+        CHECK_THAT(max_error<SD>(solver.vector_ics().variation, make_state<SD, T>({0, 1})), IsAtMost(roundoff));
         REQUIRE(solver.advance_until(T(2)));
         // Along the stable direction, forward: the exponent is -1
         CHECK_THAT(abs_error(solver.lyapunov_exponent(), T(-1)), IsAtMost(tol));
@@ -241,11 +248,12 @@ TEMPLATE_TEST_CASE("A variational solver restarts clones and refuses what it can
         REQUIRE(solver.advance_until(T(3)));
         CHECK(copy->lyapunov_exponent() == solver.lyapunov_exponent());
     }
-    SECTION("a period must be positive, and an event may not move the state"){
-        CHECK_THROWS_AS((saddle_solver<tags::RK45, SD>(Saddle{}, 1, make_rhs<SD, T>({1, 0}), T(0))), std::runtime_error);
+    SECTION("a period must be positive, a deviation non-zero, and an event may not move the state"){
+        CHECK_THROWS_AS((saddle_solver<tags::RK45, SD>(Saddle{}, 1, make_state<SD, T>({1, 0}), T(0))), std::runtime_error);
+        CHECK_THROWS_AS((saddle_solver<tags::RK45, SD>(Saddle{}, 1, make_state<SD, T>({0, 0}), T(0.5))), std::runtime_error);
         auto masked = ode::make_event_list<T, VarState>(ode::make_periodic_event<T, VarState>("kick", T(1),
             [](VarState& out, const T&, const VarState& q){ out = q; }));
-        CHECK_THROWS_AS((saddle_solver<tags::RK45, SD, SolverPolicy::RichStatic>(Saddle{}, 1, make_rhs<SD, T>({1, 0}), T(0.5), std::move(masked))), std::runtime_error);
+        CHECK_THROWS_AS((saddle_solver<tags::RK45, SD, SolverPolicy::RichStatic>(Saddle{}, 1, make_state<SD, T>({1, 0}), T(0.5), std::move(masked))), std::runtime_error);
     }
 }
 
@@ -255,15 +263,16 @@ TEMPLATE_TEST_CASE("A variational solver is reached through the chaotic solver i
     const auto q0 = make_var_state<SD, T>({1, 1}, {1, 0});
     const Settings<T> rk45 = settings<tags::RK45, T>(), dop853 = settings<tags::DOP853, T>();
 
-    using Plain = chaos::VariationalSolver<tags::RK45, T, SD, Saddle, SolverPolicy::Virtual>;
-    using Rich = chaos::VariationalSolver<tags::RK45, T, SD, Saddle, SolverPolicy::RichVirtual>;
+    using Sys = system_t<SD, T, Saddle>;
+    using Plain = chaos::VariationalSolver<tags::RK45, T, SD, Sys, SolverPolicy::Virtual>;
+    using Rich = chaos::VariationalSolver<tags::RK45, T, SD, Sys, SolverPolicy::RichVirtual>;
     STATIC_REQUIRE(std::is_same_v<typename Plain::virtual_base, chaos::ChaoticSolver<T, SD, UtilPolicy::Virtual>>);
     STATIC_REQUIRE(std::is_same_v<typename Rich::virtual_base, chaos::ChaoticSolver<T, SD, UtilPolicy::RichVirtual>>);
     STATIC_REQUIRE(std::is_same_v<typename Plain::clone_type, ode::OdeSolver<T, VarSD<SD>>>);
-    STATIC_REQUIRE(std::is_void_v<typename chaos::VariationalSolver<tags::RK45, T, SD, Saddle, SolverPolicy::Static>::virtual_base>);
+    STATIC_REQUIRE(std::is_void_v<typename chaos::VariationalSolver<tags::RK45, T, SD, Sys, SolverPolicy::Static>::virtual_base>);
 
     pbox::Box<chaos::ChaoticSolver<T, SD, UtilPolicy::RichVirtual>> solver = chaos::make_variational_solver<UtilPolicy::RichVirtual, SD>(
-        tags::RK45{}, Saddle{}, T(0), q0, T(0.5), var_rtol<SD>(rk45.rtol), var_atol<SD>(rk45.atol));
+        tags::RK45{}, saddle_system<SD, T>(Saddle{}), T(0), q0, T(0.5), var_rtol<SD>(rk45.rtol), var_atol<SD>(rk45.atol));
     CHECK(solver->get_method() == "RK45");
     CHECK(solver->get_period() == T(0.5));
     REQUIRE(solver->do_advance_until(T(0.75)));
@@ -274,7 +283,7 @@ TEMPLATE_TEST_CASE("A variational solver is reached through the chaotic solver i
     CHECK_THAT(abs_error(solver->get_stretching_number(), T(0.25)), IsAtMost(bound));
     CHECK_THAT(abs_error(solver->get_kick(), T(1)), IsAtMost(bound));
 
-    auto plain = chaos::make_variational_solver<UtilPolicy::Virtual, SD>(tags::DOP853{}, Saddle{}, T(0), q0, T(0.5),
+    auto plain = chaos::make_variational_solver<UtilPolicy::Virtual, SD>(tags::DOP853{}, saddle_system<SD, T>(Saddle{}), T(0), q0, T(0.5),
         var_rtol<SD>(dop853.rtol), var_atol<SD>(dop853.atol));
     REQUIRE(plain->do_advance_until(T(2)));
     CHECK_THAT(abs_error(plain->get_lyapunov_exponent(), T(1)), IsAtMost(lyapunov_accuracy<tags::DOP853, T>()));

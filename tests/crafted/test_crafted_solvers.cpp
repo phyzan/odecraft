@@ -51,8 +51,8 @@ TEMPLATE_TEST_CASE("Without a Jacobian an implicit compiled stepper differences 
     CHECK_THAT(max_error(current_vector(*solver), oscillator::at(T(5))), IsAtMost(settings<tags::BDF, T>().error));
 
     // And so does the solver asked for the Jacobian: a central difference with steps of
-    // sqrt(epsilon) is off by about sqrt(epsilon)
-    const double differencing = 50 * std::sqrt(epsilon<T>());
+    // cbrt(epsilon) is off by about epsilon^(2/3)
+    const double differencing = 50 * std::pow(epsilon<T>(), 2.0/3);
     JacMat<T> J(2, 2);
     solver->get_jac(J, T(0), oscillator::at(T(0)));
     CHECK_THAT(abs_error(T(J(0, 1)), T(1)), IsAtMost(differencing));
@@ -146,14 +146,14 @@ TEMPLATE_TEST_CASE("A state of rank two is integrated as its flattened component
         return q;
     };
     size_t jacobian_rows = 0;
-    const ode_t<T> system{
-        .Rhs = [](State<T>& out, const T& /*t*/, const State<T>& q){
+    const ode_t<T> system = define_ode<T>(
+        [](State<T>& out, const T& /*t*/, const State<T>& q){
             for (size_t j = 0; j < 2; j++){
                 out(0, j) = q(1, j);
                 out(1, j) = -q(0, j);
             }
         },
-        .Jac = [&jacobian_rows](JacMat<T>& J, const T& /*t*/, const State<T>& /*q*/){
+        [&jacobian_rows](JacMat<T>& J, const T& /*t*/, const State<T>& /*q*/){
             // Over the flattened state: x_j is component j, and v_j component 2 + j
             jacobian_rows = J.shape(0);
             for (size_t i = 0; i < 4; i++){
@@ -166,7 +166,7 @@ TEMPLATE_TEST_CASE("A state of rank two is integrated as its flattened component
                 J(2 + j, j) = -1;
             }
         },
-    };
+        filled_like(at(T(0)), T(1e-8)));
     for (const std::string name : {"RK45", "BDF"}){
         DYNAMIC_SECTION(name){
             const Steppers::Id id = Steppers::getID(name);

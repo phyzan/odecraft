@@ -48,23 +48,21 @@ namespace ode{
  * @tparam T       Scalar type for computations (e.g., double, float).
  * @tparam N       System size at compile time. Use 0 for runtime-sized systems.
  * @tparam SP      Solver policy (must be RichStatic or RichVirtual for this class).
- * @tparam RhsType Type of the right-hand side function.
- * @tparam JacPolicy Type of the Jacobian function (or nullptr_t if not provided).
+ * @tparam OdeSys  The ODE system, an ode::OdeSystem (see define_ode_system and the other factories).
  *
  * @note This class uses static polymorphism (CRTP).
  *       The solver policy must be RichStatic or RichVirtual for this class to be used.
  */
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-class RichSolver : public BaseSolver<Derived, T, SD, OdeType, SP>{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+class RichSolver : public BaseSolver<Derived, T, SD, OdeSys, SP>{
 
-    friend class BaseSolver<Derived, T, SD, OdeType, SP>;
+    friend class BaseSolver<Derived, T, SD, OdeSys, SP>;
 
-    using Base = BaseSolver<Derived, T, SD, OdeType, SP>;
+    using Base = BaseSolver<Derived, T, SD, OdeSys, SP>;
 
 public:
     using State = state_t<T, SD>;
     using RealState = real_state_t<T, SD>;
-    using RealRhs = real_rhs_t<T, SD>;
     // ACCESSORS
     /**
      * @brief Get a reference to the event collection.
@@ -157,7 +155,7 @@ protected:
      * @param events Vector of event pointers to monitor during integration.
      * @see SOLVER_CONSTRUCTOR macro for other parameter details.
      */
-    RichSolver(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> evs = {});
+    RichSolver(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> evs = {});
 
     DEFAULT_RULE_OF_FOUR(RichSolver)
 
@@ -192,21 +190,9 @@ private:
 
 
 namespace detail{
-/**
- * @brief Type alias that selects between BaseSolver and RichSolver based on policy.
- *
- * If the solver policy is RichStatic or RichVirtual, this resolves to RichSolver
- * (with event detection and dense output). Otherwise, it resolves to BaseSolver.
- *
- * @tparam Derived The derived solver class (CRTP pattern).
- * @tparam T       Scalar type for computations.
- * @tparam N       System size at compile time (0 for runtime-sized).
- * @tparam SP      Solver policy controlling which base class is selected.
- * @tparam RhsType Type of the right-hand side function.
- * @tparam JacPolicy Type of the Jacobian function.
- */
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-using BaseDispatcher = std::conditional_t<(SP == SolverPolicy::RichStatic || SP == SolverPolicy::RichVirtual), RichSolver<Derived, T, SD, OdeType, SP>, BaseSolver<Derived, T, SD, OdeType, SP>>;
+
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+using BaseDispatcher = std::conditional_t<(SP == SolverPolicy::RichStatic || SP == SolverPolicy::RichVirtual), RichSolver<Derived, T, SD, OdeSys, SP>, BaseSolver<Derived, T, SD, OdeSys, SP>>;
 
 } // namespace ode::detail
 

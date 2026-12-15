@@ -12,8 +12,9 @@
  * `.variation`, the deviation vector.
  *
  * @note The variational equations need the Jacobian of the original system. With the
- *       type-erased ode_t<T> there is no autodiff to fall back on, so supplying `.Jac` is
- *       strongly recommended here; otherwise everything is finite-differenced.
+ *       type-erased ode_t<T> there is no autodiff to fall back on, so supplying a Jacobian is
+ *       strongly recommended here; otherwise everything is finite-differenced, with steps
+ *       that follow the scale of the system.
  */
 
 #include <odecraft/DenseOde/CraftedODE.hpp>
@@ -126,7 +127,7 @@ ODECRAFT_FOR_EACH_SCALAR(ODECRAFT_EXTERN_CHAOS_FACTORY)
     ::ode::chaos::VariationalSolver<::ode::tags::CLS, T, ::ode::crafted::SD, ::ode::crafted::ode_t<T>, ::ode::SolverPolicy::RichVirtual>
 
 #define ODECRAFT_VARIATIONAL_SYS(T)                                                                         \
-    ode::chaos::VariationalOdeSys<T, ::ode::crafted::SD, ::ode::crafted::ode_t<T>>
+    ode::chaos::VariationalOdeSystem<T, ::ode::crafted::SD, ::ode::crafted::ode_t<T>>
 
 #define ODECRAFT_VARIATIONAL_STEPPER(CLS, T)                                                                \
     ode::CLS<T, ::ode::crafted::VarSD, ODECRAFT_VARIATIONAL_SYS(T), ::ode::SolverPolicy::RichVirtual,       \

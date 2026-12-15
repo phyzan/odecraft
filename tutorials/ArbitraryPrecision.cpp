@@ -14,16 +14,19 @@ void run(const char* label){
 
     State q0 = {10, 0};
     State tol = {T{1e-10}, T{1e-10}};
+    State scale = {T{1}, T{1}}; // the typical size of each coordinate
     
     // Let's create a solver for the simple harmonic oscillator using the RK45 method
     Box<OdeSolver<T, SD>> solver = make_vsolver<SD>(
         tags::RK45{},
-        OdeData{
-            .Rhs=[](auto& dq_dt, const auto& t, const auto& q){
+        // The system: its Rhs, and scale, the typical size of each coordinate
+        define_ode_system<T, SD>(
+            [](auto& dq_dt, const auto& /*t*/, const auto& q){
                 dq_dt[0] = q[1];
                 dq_dt[1] = -q[0];
             },
-        },
+            scale
+        ),
         T{0},
         q0,
         tol,

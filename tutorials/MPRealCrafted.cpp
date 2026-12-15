@@ -34,16 +34,18 @@ int main(){
     // i.e. x'' = -x with x(0) = 2, x'(0) = 0
     State<mpreal_t> q0 = {mpreal_t{2}, mpreal_t{0}};
     State<mpreal_t> tol = {mpreal_t{1e-30}, mpreal_t{1e-30}};
+    State<mpreal_t> scale = {mpreal_t{1}, mpreal_t{1}}; // the typical size of each coordinate
 
     // Now the integrator
     BoxedRichSolver<mpreal_t> solver = make_rich_vsolver<mpreal_t>(
         Steppers::id<tags::RK45>, // the compiled interface chooses the stepper at runtime
-        ode_t<mpreal_t>{
-            .Rhs=[](State<mpreal_t>& out, const mpreal_t& /*t*/, const State<mpreal_t>& q){
+        define_ode<mpreal_t>(
+            [](State<mpreal_t>& out, const mpreal_t& /*t*/, const State<mpreal_t>& q){
                 out[0] = q[1];
                 out[1] = -q[0];
             },
-        },
+            scale // the typical size of each coordinate
+        ),
         mpreal_t{0}, // t0
         q0, // [2, 0]
         tol, // rtol

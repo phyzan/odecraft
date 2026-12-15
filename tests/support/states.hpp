@@ -16,11 +16,12 @@
 
 #include <odecraft/odecraft.hpp>
 #include <odecraft/Contracts/ContractTemplate.hpp>
+#include <odecraft/Chaos/VariationalContract.hpp> // the states of the variational solvers
 #include "scalars.hpp" // IWYU pragma: keep
 
 namespace odetest {
 
-using ode::state_t, ode::rhs_t, ode::real_state_t, ode::real_rhs_t, ode::jacmat_t, ode::value_t;
+using ode::state_t, ode::rhs_t, ode::real_state_t, ode::jacmat_t, ode::value_t;
 
 /// @brief States of N components, held in a std::array.
 template<size_t N>
@@ -39,8 +40,8 @@ namespace detail{
 struct PointTag{};
 struct VelocityTag{};
 
-// N components of S, in a std::array, or in a std::vector for N = 0. The Tag tells the points of
-// a system from its displacements, so that the two are distinct types.
+// N components of S, in a std::array, or in a std::vector for N = 0. The Tag tells the states of
+// a system from its rhs-states, so that the two are distinct types.
 template<typename Tag, typename S, size_t N>
 struct Tagged{
 
@@ -223,8 +224,8 @@ rhs_t<T, SD> make_rhs(std::initializer_list<T> values){
     return detail::make_from<rhs_t<T, SD>>(values);
 }
 
-/// @brief A state of SD with every component equal to `value`, shaped like `like`, e.g. a relative
-/// tolerance.
+/// @brief A state of SD with every component equal to `value`, shaped like `like`, e.g. a tolerance
+/// or a step for finite differences.
 template<typename SD, typename T>
 real_state_t<T, SD> uniform_like(const state_t<T, SD>& like, const T& value){
     real_state_t<T, SD> out{};
@@ -234,27 +235,27 @@ real_state_t<T, SD> uniform_like(const state_t<T, SD>& like, const T& value){
 }
 
 /// @brief An rhs-state of SD with every component equal to `value`, of the shape of the rhs at
-/// the state `like`, e.g. an absolute tolerance or a step for finite differences.
+/// the state `like`.
 template<typename SD, typename T>
-real_rhs_t<T, SD> uniform_rhs_like(const state_t<T, SD>& like, const T& value){
-    real_rhs_t<T, SD> out{};
+ode::rhs_type<T, SD> uniform_rhs_like(const state_t<T, SD>& like, const T& value){
+    ode::rhs_type<T, SD> out{};
     SD::resize_like(out, like);
     ode::for_each<typename SD::rhs_dtor>([&value](T& out_i){ out_i = value; }, out);
     return out;
 }
 
-/// @brief The tolerances of a solver over SD: rtol weighs the size of each coordinate, so it has
-/// the shape of a state, and atol bounds the errors, displacements, so it has that of an rhs-state.
+/// @brief The tolerances of a solver over SD: both bound the error of each coordinate, in its units,
+/// so both have the shape of a state.
 template<typename SD, typename T>
 struct Tolerances{
     real_state_t<T, SD> rtol;
-    real_rhs_t<T, SD> atol;
+    real_state_t<T, SD> atol;
 };
 
 /// @brief Tolerances of `rtol` and `atol` in every component, for the states shaped like `like`.
 template<typename SD, typename T>
 Tolerances<SD, T> uniform_tolerances(const state_t<T, SD>& like, const T& rtol, const T& atol){
-    return {.rtol = uniform_like<SD, T>(like, rtol), .atol = uniform_rhs_like<SD, T>(like, atol)};
+    return {.rtol = uniform_like<SD, T>(like, rtol), .atol = uniform_like<SD, T>(like, atol)};
 }
 
 /// @brief Tolerances of `value` in every component of both.
@@ -263,14 +264,14 @@ Tolerances<SD, T> uniform_tolerances(const state_t<T, SD>& like, const T& value)
     return uniform_tolerances<SD, T>(like, value, value);
 }
 
-/// @brief The state of a variational solver over SD: the main state, and its deviation vector, an
-/// rhs-state of SD.
+/// @brief The state of a variational solver over SD: the main state, and its deviation vector, a
+/// state of SD.
 template<typename SD, typename T>
 using var_state_t = state_t<T, ode::contracts::VarSD<SD>>;
 
 template<typename SD, typename T>
 var_state_t<SD, T> make_var_state(std::initializer_list<T> main, std::initializer_list<T> variation){
-    return var_state_t<SD, T>{.main = make_state<SD, T>(main), .variation = make_rhs<SD, T>(variation)};
+    return var_state_t<SD, T>{.main = make_state<SD, T>(main), .variation = make_state<SD, T>(variation)};
 }
 
 /// @brief The rhs-state of a variational solver over SD, (f, J*delta_q): both rhs-states of SD.
@@ -285,9 +286,7 @@ var_rhs_t<SD, T> make_var_rhs(std::initializer_list<T> main, std::initializer_li
 /// @brief A Jacobian matrix of SD, shaped for states like `like`.
 template<typename SD, typename T>
 jacmat_t<T, SD> make_jacmat(const state_t<T, SD>& like){
-    jacmat_t<T, SD> J{};
-    SD::JD::resize_like(J, like);
-    return J;
+    return ode::jacmat_like<T, SD>(like);
 }
 
 /// @brief The current state of a solver, which may lie between its last two steps.

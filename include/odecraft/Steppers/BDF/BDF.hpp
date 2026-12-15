@@ -62,26 +62,25 @@ void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, con
 } // namespace ode::detail
 
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived = void>
-class BDF : public detail::BaseDispatcher<GetDerived<BDF<T, SD, OdeType, SP, Derived>, Derived>, T, SD, OdeType, SP>{
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
+class BDF : public detail::BaseDispatcher<GetDerived<BDF<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>{
 
     ODECRAFT_DERIVED_STEPPER;
     
-    using Base = detail::BaseDispatcher<GetDerived<BDF<T, SD, OdeType, SP, Derived>, Derived>, T, SD, OdeType, SP>;
+    using Base = detail::BaseDispatcher<GetDerived<BDF<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>;
     
 
 public:
     using State = state_t<T, SD>;
     using RhsState = rhs_t<T, SD>;
     using RealState = real_state_t<T, SD>;
-    using RealRhs = real_rhs_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
 
     static constexpr int ERR_EST_ORDER = 1;
     static constexpr bool IS_IMPLICIT = true;
     static constexpr size_t NEWTON_MAXITER = 4;
 
-    BDF(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    BDF(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
 
     DEFAULT_RULE_OF_FOUR(BDF)
 
@@ -101,7 +100,7 @@ private:
 
     void    reset_impl_alone();
 
-    detail::NewtConv solve_bdf_system(State& y, const State& y_pred, RhsState& d, RhsState& work, const T& t_new, const T& c, const RhsState& psi, const RealRhs& scale);
+    detail::NewtConv solve_bdf_system(State& y, const State& y_pred, RhsState& d, RhsState& work, const T& t_new, const T& c, const RhsState& psi, const RealState& scale);
 
     void    change_D(const T& factor);
 
@@ -122,13 +121,14 @@ private:
     size_t                      U_order_ = 0; // the order U_ was computed for, 0 for none
     bool                        valid_LU_ = false;
 
-    // the predicted solution of a step, a state, then psi, the accumulated correction and a working
-    // rhs-state, and its error scale
+    // the predicted solution of a step and a Newton correction, states, then psi, the accumulated
+    // correction and a working rhs-state, and the error scale, a state with real elements
     worker_t<State>             ypred_scratch_;
+    worker_t<State>             dy_scratch_;
     worker_t<RhsState>          psi_scratch_;
     worker_t<RhsState>          d_scratch_;
     worker_t<RhsState>          ydot_scratch_;
-    worker_t<RealRhs>           scale_scratch_;
+    worker_t<RealState>         scale_scratch_;
 
     // the Jacobian at the initial conditions that ValidateICs checks
     worker_t<JacMat>            jac_scratch_;

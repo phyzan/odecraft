@@ -60,8 +60,9 @@ TEMPLATE_TEST_CASE("make_variational_solver gives the exact Lyapunov exponent of
 
 TEMPLATE_TEST_CASE("Without a Jacobian a compiled variational solver differences the system", "[crafted][chaos][lyapunov][findiff]", ODECRAFT_CRAFTED_SCALARS){
     using T = TestType;
-    // A difference with steps of sqrt(epsilon) is off by about sqrt(epsilon), and so is the exponent
-    const double differencing = 10 * std::sqrt(epsilon<T>());
+    // J*dq, a central difference with steps of cbrt(epsilon), is off by about epsilon^(2/3), and so
+    // is the exponent it drives
+    const double differencing = 10 * std::pow(epsilon<T>(), 2.0/3);
     for (const std::string name : {"RK45", "BDF"}){
         DYNAMIC_SECTION(name){
             const double bound = lyapunov_accuracy(settings_of<T>(Steppers::getID(name))) + differencing;

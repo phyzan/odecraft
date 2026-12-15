@@ -21,12 +21,11 @@ public:
     using RhsState = rhs_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
     using RealState = real_state_t<T, SD>;
-    using RealRhs = real_rhs_t<T, SD>;
 
     // ODE PROPERTIES
     virtual void                get_rhs(RhsState& out, const T& t, const State& q) const = 0;
     virtual void                get_jac(JacMat& out, const T& t, const State& q) const = 0;
-    virtual void                get_jac(JacMat& out, const T& t, const State& q, const RhsState& h) const = 0;
+    virtual void                get_jac(JacMat& out, const T& t, const State& q, const State& dq) const = 0;
 
     // ACCESSORS
     virtual const T&            get_time() const = 0;
@@ -40,7 +39,7 @@ public:
     virtual const T&            get_stepsize() const = 0;
     virtual int                 get_direction() const = 0;
     virtual const RealState&    get_rtol() const = 0;
-    virtual const RealRhs&      get_atol() const = 0;
+    virtual const RealState&    get_atol() const = 0;
     virtual const T&            get_min_step() const = 0;
     virtual const T&            get_max_step() const = 0;
     virtual size_t              get_step_count() const = 0;

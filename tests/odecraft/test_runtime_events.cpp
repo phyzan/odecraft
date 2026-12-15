@@ -167,7 +167,7 @@ TEMPLATE_TEST_CASE("Periodic events fire every period from the start time", "[ev
 template<typename Stepper, typename SD, typename T>
 auto unit_step_solver(const state_t<T, SD>& q0, int dir, ode::EventList<T, state_t<T, SD>> events){
     const auto loose = uniform_tolerances<SD, T>(q0, T(1));
-    return ode::getSolver<SD, SolverPolicy::RichStatic>(Stepper{}, UniformMotion{}, T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), dir, std::move(events));
+    return ode::getSolver<SD, SolverPolicy::RichStatic>(Stepper{}, as_system<SD, T>(UniformMotion{}, q0), T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), dir, std::move(events));
 }
 
 template<typename SD, typename T>

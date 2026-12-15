@@ -2,12 +2,14 @@
 
 /**
  * @file problems.hpp
- * @brief Reference ODE systems with known solutions or Jacobians.
+ * @brief Reference ODE systems with known solutions or Jacobians, and how the tests turn them into
+ * the ode::OdeSystem a solver takes.
  *
- * A system written with `auto` parameters can be called on dual numbers, which is what makes
- * the solvers differentiate it automatically (JacPolicy::Autodiff). The Plain* and *WithJac
- * variants pin the state type, so they take the finite-difference and the explicit Jacobian
- * paths instead.
+ * A problem is a struct with an Rhs(out, t, q), and maybe a Jac(J, t, q). One written with `auto`
+ * parameters can be called on dual numbers, so as_system makes it a GenericOdeSystem, whose
+ * Jacobian is by automatic differentiation. The *WithJac variants become StiffOdeSystems, with
+ * the Jacobian given, and the Plain* variants, which pin the state type, plain OdeSystems, with
+ * the Jacobian by finite differences.
  */
 
 #include "states.hpp"
@@ -16,6 +18,7 @@
 #include <functional>
 #include <limits>
 #include <type_traits>
+#include <utility>
 
 namespace odetest {
 
@@ -55,7 +58,7 @@ struct PlainOscillator {
     void Rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Oscillator::Rhs(out, t, q); }
 };
 
-/// @brief The oscillator with its exact Jacobian (JacPolicy::Exact).
+/// @brief The oscillator with its exact Jacobian.
 template<typename T, typename SD>
 struct OscillatorWithJac : PlainOscillator<T, SD> {
     void Jac(jacmat_t<T, SD>& J, const T& /*t*/, const state_t<T, SD>& /*q*/) const { Oscillator::jacobian<SD, T>(J); }
@@ -145,7 +148,7 @@ struct Nonlinear {
 
     /// @brief B(i, j) = sum_k d^2 f_i / (dq_j dq_k) * dq_k, the derivative of J along dq
     template<typename SD, typename T>
-    static void jacobian_derivative(jacmat_t<T, SD>& B, const state_t<T, SD>& q, const rhs_t<T, SD>& dq){
+    static void jacobian_derivative(jacmat_t<T, SD>& B, const state_t<T, SD>& q, const state_t<T, SD>& dq){
         const T e = exp(-q[1]);
         B(0, 0) = T(-sin(q[0])*dq[0]) + dq[1];
         B(0, 1) = dq[0];
@@ -159,38 +162,115 @@ struct Nonlinear {
  *
  * To rounding only, not exactly: the compiler may evaluate the test's copy, at a constant point, at
  * compile time, while the solver's calls the math library. Differences would be off by about
- * sqrt(epsilon), so this still tells which Jacobian the solver used.
+ * epsilon^(2/3), so this still tells which Jacobian the solver used.
  */
 template<typename T>
 double own_jacobian_rounding(){
     return 4 * epsilon<T>();
 }
 
-/// @brief The nonlinear system for states of SD only (JacPolicy::Approx).
+/// @brief The nonlinear system for states of SD only: its Jacobian by finite differences.
 template<typename T, typename SD>
 struct PlainNonlinear {
     void Rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Nonlinear::Rhs(out, t, q); }
 };
 
-/// @brief The nonlinear system with its exact Jacobian (JacPolicy::Exact).
+/// @brief The nonlinear system with its exact Jacobian.
 template<typename T, typename SD>
 struct NonlinearWithJac : PlainNonlinear<T, SD> {
     void Jac(jacmat_t<T, SD>& J, const T& t, const state_t<T, SD>& q) const { Nonlinear::jacobian<SD, T>(J, t, q); }
 };
 
-/// @brief The nonlinear system as type-erased callables, with a Jacobian that may be null (JacPolicy::Nullable).
+/// @brief The scale, the typical size of each coordinate, of the systems the tests build: their
+/// coordinates are of order one.
+inline constexpr double default_scale = 1;
+
+/// @brief The Rhs of a problem, problem.Rhs(out, t, q), as the callable an ode::OdeSystem holds.
+/// It takes whatever the problem's Rhs takes, so a generic one is still called on duals.
+template<typename Problem>
+struct RhsOf {
+    Problem problem;
+
+    template<typename Out, typename Time, typename Q>
+        requires requires(const Problem& p, Out& out, const Time& t, const Q& q){ p.Rhs(out, t, q); }
+    void operator()(Out& out, const Time& t, const Q& q) const { problem.Rhs(out, t, q); }
+};
+
+/// @brief The Jacobian of a problem, problem.Jac(J, t, q), as the callable a StiffOdeSystem holds.
+template<typename Problem>
+struct JacOf {
+    Problem problem;
+
+    template<typename Out, typename Time, typename Q>
+        requires requires(const Problem& p, Out& J, const Time& t, const Q& q){ p.Jac(J, t, q); }
+    void operator()(Out& J, const Time& t, const Q& q) const { problem.Jac(J, t, q); }
+};
+
+template<typename Problem, typename T, typename SD>
+concept HasJac = requires(const Problem& p, jacmat_t<T, SD>& J, const T& t, const state_t<T, SD>& q){ p.Jac(J, t, q); };
+
+/**
+ * @brief The ode::OdeSystem of a problem, for the states shaped like `like`, with scale in every
+ *  coordinate: a StiffOdeSystem if it has a Jac, a GenericOdeSystem if its Rhs takes duals, an
+ *  OdeSystem otherwise. An ode::OdeSystem is returned unchanged.
+ */
+template<typename SD, typename T, typename Problem>
+auto as_system(Problem problem, const state_t<T, SD>& like, const T& scale = T(default_scale)){
+    if constexpr (ode::traits::isOdeSystem<Problem, T, SD>){
+        return problem;
+    } else {
+        using Rhs = RhsOf<Problem>;
+        auto scale_state = uniform_like<SD, T>(like, scale);
+        if constexpr (HasJac<Problem, T, SD>){
+            return ode::define_stiff_ode_system<T, SD>(Rhs{problem}, JacOf<Problem>{problem}, std::move(scale_state));
+        } else if constexpr (ode::supportsDualRhs<Rhs, 1, T, SD> && ode::supportsDirDualRhs<Rhs, T, SD>){
+            return ode::define_generic_ode_system<T, SD>(Rhs{std::move(problem)}, std::move(scale_state));
+        } else {
+            return ode::define_ode_system<T, SD>(Rhs{std::move(problem)}, std::move(scale_state));
+        }
+    }
+}
+
+/// @brief The ode::OdeSystem that as_system makes of a problem.
+template<typename SD, typename T, typename Problem>
+using system_t = decltype(as_system<SD, T>(std::declval<Problem>(), std::declval<const state_t<T, SD>&>()));
+
+/// @brief The ode::OdeSystem of a solver.
+template<typename Solver>
+using system_of = typename std::remove_cvref_t<Solver>::ode_system_type;
+
+/// @brief Whether a system's Jacobian is by automatic differentiation: it is a GenericOdeSystem,
+/// whose Rhs takes duals.
+template<typename Sys>
+inline constexpr bool has_autodiff_jac = false;
+
+template<typename T, typename SD, typename Rhs, typename Derived>
+inline constexpr bool has_autodiff_jac<ode::GenericOdeSystem<T, SD, Rhs, Derived>> = true;
+
+/// @brief Whether a system holds a Jacobian of the user's, which may be nullable.
+template<typename Sys>
+inline constexpr bool has_user_jac = requires(const Sys& sys){ sys.jac_func(); };
+
+/// @brief Whether a system's Jacobian is by finite differences only.
+template<typename Sys>
+inline constexpr bool has_findiff_jac = !has_autodiff_jac<Sys> && !has_user_jac<Sys>;
+
+/// @brief The nonlinear system as type-erased callables, with a Jacobian that may be null.
 template<typename T, typename SD>
-using NullableNonlinear = ode::OdeData<
+using NullableNonlinear = ode::StiffOdeSystem<T, SD,
     std::function<void(rhs_t<T, SD>&, T, const state_t<T, SD>&)>,
     std::function<void(jacmat_t<T, SD>&, T, const state_t<T, SD>&)>>;
 
 template<typename T, typename SD>
-NullableNonlinear<T, SD> nullable_nonlinear(bool with_jacobian){
-    NullableNonlinear<T, SD> ode{.Rhs = [](rhs_t<T, SD>& out, T t, const state_t<T, SD>& q){ Nonlinear::Rhs(out, t, q); }};
+NullableNonlinear<T, SD> nullable_nonlinear(bool with_jacobian, const T& scale = T(default_scale)){
+    std::function<void(jacmat_t<T, SD>&, T, const state_t<T, SD>&)> jac = nullptr;
     if (with_jacobian){
-        ode.Jac = [](jacmat_t<T, SD>& J, T t, const state_t<T, SD>& q){ Nonlinear::jacobian<SD, T>(J, t, q); };
+        jac = [](jacmat_t<T, SD>& J, T t, const state_t<T, SD>& q){ Nonlinear::jacobian<SD, T>(J, t, q); };
     }
-    return ode;
+    return NullableNonlinear<T, SD>(
+        [](rhs_t<T, SD>& out, T t, const state_t<T, SD>& q){ Nonlinear::Rhs(out, t, q); },
+        std::move(jac),
+        uniform_like<SD, T>(make_state<SD, T>({T(0), T(0)}), scale));
 }
 
 

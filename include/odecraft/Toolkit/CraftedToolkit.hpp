@@ -18,6 +18,9 @@
  * interface via <odecraft/odecraft.hpp>, which is unaffected by this header.
  */
 
+#include <functional>
+#include <utility>
+
 // Without mpreal.h, a plain #error rather than the failing #include: a missing include is a fatal
 // error, after which every later #include is skipped, and tools like clangd then parse the rest of
 // the translation unit half-empty (clangd crashed on it).
@@ -28,6 +31,7 @@
 #endif
 #include <odecraft/Contracts/DenseDescriptor.hpp>
 #include <odecraft/Chaos/VariationalContract.hpp>
+#include <odecraft/OdeSystem/OdeSystem.hpp>
 
 #include "Roots.hpp"
 #include "Vector.hpp"
@@ -112,27 +116,44 @@ using observer_t = ::ode::observer_t<T, S>; // bool(const T& t, const S& q, cons
 
 
 /**
- * @brief The one ODE system type the compiled interface is built around.
+ * @brief The one ODE system type the compiled interface is built around: an ode::StiffOdeSystem
+ * with a type-erased Rhs and a nullable, type-erased Jacobian.
  *
- * Holds an Rhs and an optional Jacobian, both type-erased. Leaving `.Jac` null is fine:
- * that selects JacPolicy::Nullable, so the implicit steppers fall back to a finite
- * difference Jacobian at runtime. Provide one when you have it -- BDF in particular is
- * considerably happier with an exact Jacobian.
+ * A null Jacobian is fine: the Jacobian is nullable, so the implicit steppers fall back to a
+ * finite-difference Jacobian at runtime, with steps that follow the scale. Provide one when you have
+ * it: BDF in particular is considerably happier with an exact Jacobian.
  *
  * @note The Jacobian is written as `out(i, j) = df_i/dq_j`.
- *       See ode::OdeData for the full explanation.
  */
 template<typename T>
-using ode_t = ::ode::OdeData<rhsfunc_t<T>, jac_t<T>>;
+using ode_t = ::ode::StiffOdeSystem<T, SD, rhsfunc_t<T>, jac_t<T>>;
+
+/**
+ * @brief An ode_t<T> with no Jacobian: the implicit steppers approximate it by finite differences.
+ * @param rhs   The Rhs, rhs(out, t, q).
+ * @param scale The typical size of each coordinate, in the units of the coordinates: with the
+ *              coordinates themselves it sets the steps of the finite differences. Positive.
+ */
+template<typename T>
+ode_t<T> define_ode(rhsfunc_t<T> rhs, State<T> scale){
+    return ode_t<T>{std::move(rhs), nullptr, std::move(scale)};
+}
+
+/**
+ * @brief An ode_t<T> with a Jacobian, jac(out, t, q). A null jac is the same as none.
+ * @param scale As in define_ode(rhs, scale).
+ */
+template<typename T>
+ode_t<T> define_ode(rhsfunc_t<T> rhs, jac_t<T> jac, State<T> scale){
+    return ode_t<T>{std::move(rhs), std::move(jac), std::move(scale)};
+}
 
 
 // ---------------------------------------------------------------------------
 // Plain vocabulary types, re-exported unchanged.
 // ---------------------------------------------------------------------------
 
-using ::ode::OdeData,
-      ::ode::StepResult,
-      ::ode::JacPolicy,
+using ::ode::StepResult,
       ::ode::RootPolicy;
 
 using ::ndspan::Array,

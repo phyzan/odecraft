@@ -34,7 +34,7 @@ namespace tags = ::ode::tags;
  * pass no events and hold the result by OdeSolver<T>.
  *
  * @param method    Which stepper to use: its id in Steppers.
- * @param ode       Rhs and optional Jacobian.
+ * @param ode       Rhs, optional Jacobian, and scale (see define_ode).
  * @param t0        Initial time.
  * @param q0        Initial state; its shape fixes the shape of the system.
  * @param rtol      Relative error tolerance, per component of @p q0.

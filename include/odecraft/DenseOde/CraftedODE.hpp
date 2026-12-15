@@ -40,10 +40,10 @@ using OdeDriver = ::ode::ODE<T, D>;
  * @brief Owns a solver and records its trajectory.
  *
  * A thin wrapper over ode::ODE<T, SD> that exists only to pin the system type. The underlying
- * constructor is a template over any type with an Rhs, but the compiled library ships just the
+ * constructor is a template over any ode::OdeSystem, but the compiled library ships just the
  * ode_t<T> instantiation, so anything else would compile here and fail at link with a mangled
  * error. Taking ode_t<T> by value turns that into a plain conversion error at the call site,
- * and lets you write the system inline: ODE<double> ode({.Rhs = f}, t0, q0, rtol, atol).
+ * and lets you write the system inline: ODE<double> ode(define_ode<double>(f, scale), t0, q0, rtol, atol).
  *
  * The stepper is chosen at runtime, by its id in Steppers (RK45 by default), where ode::ODE
  * takes the tag of one as its first argument.

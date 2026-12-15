@@ -16,13 +16,14 @@
  * output interpolation, and event detection.
  */
 
+
 #include <ostream>
 #include <string_view>
 
 #include <odecraft/Toolkit/Toolkit.hpp> // IWYU pragma: keep
 #include <odecraft/Core/VirtualTraits.hpp>
 #include <odecraft/Core/VirtualBase.hpp> // IWYU pragma: keep
-
+#include <odecraft/OdeSystem/OdeSystem.hpp> // IWYU pragma: keep
 
 namespace ode{
 
@@ -150,87 +151,52 @@ protected:
  *                 - adapt_impl(), local_interp_impl()
  * @tparam T       Scalar type for computations (e.g., double, float).
  * @tparam SD      The System Descriptor
- * @tparam OdeType class containing the Rhs and Jac members
+ * @tparam OdeSys  OdeSystem type
  * @tparam SP      Solver policy controlling behavior (see SolverPolicy enum).
  *
  * @note This class uses static polymorphism (CRTP). The derived class passes itself as the
  *       first template parameter.
  */
-
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
 class BaseSolver : public StepperHook<Derived, T, SD, SP> {
-
-    static_assert(hasRhsFunc<OdeType, T, state_t<T, SD>, rhs_t<T, SD>>, "Invalid OdeType::Rhs signature");
-
+    static_assert(traits::isOdeSystem<OdeSys, T, SD>, "`OdeSys` is not of the ode::OdeSystem class");
 public:
 
-    using typename StepperHook<Derived, T, SD, SP>::virtual_base;
-    /// @brief What clone() points to: the solver itself for the static policies, OdeSolver for
-    /// the virtual ones. Not virtual_base: clone() overrides OdeSolver::clone(), and a
-    /// std::unique_ptr return type cannot be covariant.
-    using clone_type = std::conditional_t<std::is_void_v<virtual_base>, Derived, OdeSolver<T, SD>>;
-    using system_descriptor = SD;
+    // --------- types same as those in `OdeSys` ---------
     using real_type = T;
     using value_type = value_t<T, SD>;
-    using ode_type = OdeType;
+    using system_descriptor = SD;
+
     using State = state_t<T, SD>;
     using RhsState = rhs_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
+    // -------------------------------------------------
+
     using RealState = real_state_t<T, SD>;
-    using RealRhs = real_rhs_t<T, SD>;
 
-    // What the Rhs writes when called on duals
-    template<int Order>
-    using DualRhs = dual_rhs_t<T, SD, Order>;
+    /// @brief The type of the ODE system, whose members say how it computes its Jacobian.
+    using ode_system_type = OdeSys;
 
-    static constexpr JacPolicy JP = getJacPolicy<T, SD, OdeType>();
+    /// @brief What clone() points to: the solver itself for the static policies, OdeSolver for
+    /// the virtual ones. Not virtual_base: clone() overrides OdeSolver::clone(), and a
+    /// std::unique_ptr return type cannot be covariant.
+    using typename StepperHook<Derived, T, SD, SP>::virtual_base;
+    using clone_type = std::conditional_t<std::is_void_v<virtual_base>, Derived, OdeSolver<T, SD>>;
+
     static constexpr SolverPolicy Policy = SP;
-    
+
     BaseSolver() = delete;
 
-    // ODE PROPERTIES
-
-    /**
-     * @brief Evaluate the right-hand side of the ODE system.
-     * @param[out] out  Output rhs-state for the derivative dq/dt.
-     * @param[in]  t    Integration parameter.
-     * @param[in]  q    State vector
-     * @note noexcept unless ODECRAFT_RHS_THROWS is defined.
-    */
+    // -------------- ODE system properties ----------------
+    // jac(out, t, q) is the Jacobian of OdeSys, whichever way OdeSys computes it.
+    // jac(out, t, q, dq) and jac_approx are always finite differences, with the steps dq, a state in
+    // the units of q, or those that the scale of OdeSys sets.
     void                 rhs(RhsState& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw);
-
-    /**
-     * @brief Compute the Jacobian matrix of the ODE system.
-     * 
-     * Uses the exact Jacobian if provided, otherwise falls back to
-     * finite difference approximation
-     *
-     * @param[out] out  Output Jacobian matrix in column-major order (size Nsys x Nsys).
-     * @param[in]  t    Integration parameter.
-     * @param[in]  q    State vector
-     * @note noexcept unless ODECRAFT_RHS_THROWS is defined.
-    */
     void                 jac(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw);
-
-    void                 jac(JacMat& out, const T& t, const State& q, const RhsState& dq) const noexcept(!detail::rhs_may_throw);
-
-    /**
-     * @brief Approximate the Jacobian using central finite differences, with the steps that
-     *  fill_findiff_steps makes from the absolute tolerance: sqrt(EPS) * max(atol_i, |q_i|).
-     * @param[out] out  The Jacobian, J(i, j) = df_i/dq_j.
-     * @param[in]  t    Integration parameter.
-     * @param[in]  q    State vector
-    */
+    void                 jac(JacMat& out, const T& t, const State& q, const State& dq) const noexcept(!detail::rhs_may_throw);
     void                 jac_approx(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw);
-
-    /**
-     * @brief Approximate the Jacobian using central finite differences, with the steps given.
-     * @param[out] out  The Jacobian, J(i, j) = df_i/dq_j.
-     * @param[in]  t    Integration parameter.
-     * @param[in]  q    State vector
-     * @param[in]  dq   The step along each element of the state for the finite differences, a displacement (rhs-state)
-    */
-    void                 jac_approx(JacMat& out, const T& t, const State& q, const RhsState& dq) const noexcept(!detail::rhs_may_throw);
+    void                 jac_approx(JacMat& out, const T& t, const State& q, const State& dq) const noexcept(!detail::rhs_may_throw);
+    // -----------------------------------------------------
 
     // ACCESSORS
 
@@ -265,7 +231,7 @@ public:
     const RealState&    rtol() const;
 
     /// @brief Get the absolute tolerance for error control.
-    const RealRhs&      atol() const;
+    const RealState&    atol() const;
 
     /// @brief Get the minimum allowed step size.
     const T&            min_step() const;
@@ -416,7 +382,7 @@ public:
     // Accessors
     void                get_rhs(RhsState& out, const T& t, const State& q) const { rhs(out, t, q); }
     void                get_jac(JacMat& out, const T& t, const State& q) const { jac(out, t, q); }
-    void                get_jac(JacMat& out, const T& t, const State& q, const RhsState& h) const { jac(out, t, q, h); }
+    void                get_jac(JacMat& out, const T& t, const State& q, const State& dq) const { jac(out, t, q, dq); }
     const T&            get_time() const { return t(); }
     const T&            get_new_time() const { return t_new(); }
     const T&            get_old_time() const { return t_old(); }
@@ -428,7 +394,7 @@ public:
     const T&            get_stepsize() const { return stepsize(); }
     int                 get_direction() const { return direction(); }
     const RealState&    get_rtol() const { return rtol(); }
-    const RealRhs&      get_atol() const { return atol(); }
+    const RealState&    get_atol() const { return atol(); }
     const T&            get_min_step() const { return min_step(); }
     const T&            get_max_step() const { return max_step(); }
     size_t              get_step_count() const { return step_count(); }
@@ -520,7 +486,7 @@ protected:
 
     // =========================== HELPER METHODS =====================================
 
-    inline const OdeType& ode() const {return ode_;}
+    inline const OdeSys& ode_system() const {return ode_sys_;}
 
     void        set_status(StepperStatus new_status);
 
@@ -544,11 +510,11 @@ protected:
     ~BaseSolver() = default;
 
     // Main protected constructor
-    BaseSolver(OdeType ode,
+    BaseSolver(OdeSys ode,
         T t0,
         State q0,
         RealState rtol,
-        RealRhs atol,
+        RealState atol,
         T min_step,
         T max_step,
         T stepsize,
@@ -572,26 +538,7 @@ protected:
     inline constexpr const T& tiny_factor() const {
         return factors_.MIN_STEP;
     }
-
-    // Scratch for the temporaries of the member functions, none of which holds one while
-    // calling another that takes the same. y_scratch is a state (jac_approx's shifted point,
-    // auto_step's trial point, ShowState and interpolate_until's current state); ydot1_scratch
-    // and ydot2_scratch are rhs-states (jac_approx's evaluations, auto_step's f0 and f1,
-    // ValidateICs' rhs), and so is ydot3_scratch (jac_approx's steps, when it makes them from
-    // atol); real_scratch is auto_step's scale; ydot_dual_scratch is the autodiff Jacobian's
-    // dual rhs-state.
-
-    worker_t<State>         y_scratch;
-    worker_t<RhsState>      ydot1_scratch;
-    worker_t<RhsState>      ydot2_scratch;
-    worker_t<RhsState>      ydot3_scratch;
-    worker_t<RealRhs>       real_scratch;
-    [[no_unique_address]] detail::scratch_if<JP == JacPolicy::Autodiff, DualRhs<1>> ydot_dual_scratch;
-
-    // The duals of the variables of the state, which the autodiff Jacobian moves to each point:
-    // made once, at q0, so that only their values change
-    [[no_unique_address]] mutable detail::concrete_if<JP == JacPolicy::Autodiff, dual_state_t<T, SD, 1>> y_duals;
-
+    
 private:
 
     bool    validate_it(StepResult result, const T& new_time);
@@ -630,11 +577,13 @@ private:
     /// @brief Only use inside PerformStep (so that if the state here is updated, all derived classes are aware). Move the current state to a new time between the current time and the most recently adapted state. This is a lowlevel operation, so use carefully or the intended bahavior might break.
     void                    move_state(const T& time);
     
-    OdeType         ode_;
-    T               t_ics_, habs_ics_, t_old_, t_new_, t_true_, habs_new_, min_step_, max_step_;
+    OdeSys          ode_sys_;
+    T               t_ics_, t_old_, t_new_, t_true_;
+    T               habs_ics_, habs_new_;
+    T               min_step_, max_step_;
     State           q_ics_, q_old_, q_new_;
     RealState       rtol_;
-    RealRhs         atol_;
+    RealState       atol_;
     detail::StepperFactors<T> factors_;
     size_t          step_count_ = 0;
     int             direction_ = 1;

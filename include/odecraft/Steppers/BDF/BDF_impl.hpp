@@ -66,19 +66,17 @@ void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, con
 } // namespace ode::detail
 
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-BDF<T, SD, OdeType, SP, Derived>::BDF(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events)
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+BDF<T, SD, OdeSys, SP, Derived>::BDF(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events)
     : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), min_step, max_step, stepsize, dir, std::move(events)),
-      ypred_scratch_(q0), psi_scratch_(rhs_like<SD>(q0)), d_scratch_(rhs_like<SD>(q0)), ydot_scratch_(rhs_like<SD>(q0)), scale_scratch_(this->atol()) {
+      J_(jacmat_like<T, SD>(q0)), A_(J_),
+      ypred_scratch_(q0), dy_scratch_(q0), psi_scratch_(rhs_like<T, SD>(q0)), d_scratch_(rhs_like<T, SD>(q0)), ydot_scratch_(rhs_like<T, SD>(q0)), scale_scratch_(this->atol()) {
 
-    // the Jacobians take the shape of q0
-    SD::JD::resize_like(J_, q0);
-    SD::JD::resize_like(A_, q0);
     jac_scratch_ = J_;
 
     // the solution and its differences take the shape of q0 and of the rhs at q0, reset_impl_alone
     // gives them their values
-    const RhsState f0 = rhs_like<SD>(q0);
+    const RhsState f0 = rhs_like<T, SD>(q0);
     for (Differences& D : D_){
         D.y = q0;
         D.diffs.fill(f0);
@@ -115,8 +113,8 @@ BDF<T, SD, OdeType, SP, Derived>::BDF(OdeType ode, T t0, State q0, RealState rto
     }
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeType, SP, Derived>::ReAdjust(const State& new_vector) {
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+void BDF<T, SD, OdeSys, SP, Derived>::ReAdjust(const State& new_vector) {
     using S = value_t<T, SD>;
     Base::ReAdjust(new_vector);
     for (Differences& D : D_){
@@ -139,8 +137,8 @@ void BDF<T, SD, OdeType, SP, Derived>::ReAdjust(const State& new_vector) {
     idx_D_ = 0;
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-bool BDF<T, SD, OdeType, SP, Derived>::ValidateICs(const T& t0, const State& q0) const{
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+bool BDF<T, SD, OdeSys, SP, Derived>::ValidateICs(const T& t0, const State& q0) const{
     if (!Base::ValidateICs(t0, q0)){
         return false;
     }
@@ -151,14 +149,14 @@ bool BDF<T, SD, OdeType, SP, Derived>::ValidateICs(const T& t0, const State& q0)
 }
 
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeType, SP, Derived>::Reset(){
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+void BDF<T, SD, OdeSys, SP, Derived>::Reset(){
     Base::Reset();
     this->reset_impl_alone();
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeType, SP, Derived>::reset_impl_alone(){
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+void BDF<T, SD, OdeSys, SP, Derived>::reset_impl_alone(){
     // Only runs right after the base has been reset to the initial conditions,
     // so stepsize() is still the initial step size.
     using S = value_t<T, SD>;
@@ -186,8 +184,8 @@ void BDF<T, SD, OdeType, SP, Derived>::reset_impl_alone(){
     idx_D_ = 0;
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, State& q_out, const T& t, const T& stepsize, const State& q_in){
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+StepResult BDF<T, SD, OdeSys, SP, Derived>::adapt_impl(T& t_out, T& habs_out, State& q_out, const T& t, const T& stepsize, const State& q_in){
     using S = value_t<T, SD>;
 
     T safety, best_factor, factor, c, error_norm;
@@ -199,7 +197,7 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 
     const cache_t<T> h_min = this->min_step();
     const cache_t<T> max_step = this->max_step();
-    const RealRhs& atol = this->atol();
+    const RealState& atol = this->atol();
     const RealState& rtol = this->rtol();
 
     // ----------- Scratch pad ---------------
@@ -244,9 +242,9 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
         t_new = t + habs * this->direction();
 
         this->set_prediction(y_pred);
-        mixed_for_each<SD>([](const T& rtol_i, const S& y_pred_i, T& scale_i, const T& atol_i){
+        for_each<typename SD::state_dtor>([](T& scale_i, const T& rtol_i, const T& atol_i, const S& y_pred_i){
             scale_i = atol_i + rtol_i * abs(y_pred_i);
-        }, std::forward_as_tuple(rtol, y_pred), std::forward_as_tuple(scale, atol));
+        }, scale, rtol, atol, y_pred);
         this->set_psi(psi);
 
         converged = false;
@@ -287,11 +285,11 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 
         safety = T(18UL * NEWTON_MAXITER + 9UL)/(20UL * NEWTON_MAXITER + 10UL*conv_result.n_iter);
         const cache_t<T> err_const = coefs_.ERR_CONST[order_];
-        mixed_for_each<SD>([&err_const](const T& rtol_i, const S& y_new_i, T& scale_i, S& error_i, const T& atol_i, const S& d_i){
+        mixed_for_each<SD>([&err_const](T& scale_i, const T& rtol_i, const T& atol_i, const S& y_new_i, S& error_i, const S& d_i){
             scale_i = atol_i + rtol_i * abs(y_new_i);
             error_i = err_const * d_i;
-        }, std::forward_as_tuple(rtol, y_new), std::forward_as_tuple(scale, work, atol, d));
-        error_norm = rms_norm<SD, T>(work, scale);
+        }, std::forward_as_tuple(scale, rtol, atol, y_new), std::forward_as_tuple(work, d));
+        error_norm = rms_norm<T, SD>(work, scale);
         if (error_norm > 1){
             factor = std::max<T>(this->min_factor(), safety * pow(error_norm, T(-1)/(order_+1)));
             habs *= factor;
@@ -332,7 +330,7 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
         for_each<typename SD::rhs_dtor>([&err_const](S& error_i, const S& D_i){
             error_i = err_const * D_i;
         }, work, D[order_]);
-        error_norms[0] = rms_norm<SD, T>(work, scale);
+        error_norms[0] = rms_norm<T, SD>(work, scale);
     } else {
         error_norms[0] = inf<T>();
     }
@@ -342,7 +340,7 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
         for_each<typename SD::rhs_dtor>([&err_const](S& error_i, const S& D_i){
             error_i = err_const * D_i;
         }, work, D[order_+2]);
-        error_norms[2] = rms_norm<SD, T>(work, scale);
+        error_norms[2] = rms_norm<T, SD>(work, scale);
     }
     else{
         error_norms[2] = inf<T>();
@@ -367,16 +365,16 @@ StepResult BDF<T, SD, OdeType, SP, Derived>::adapt_impl(T& t_out, T& habs_out, S
 }
 
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-auto BDF<T, SD, OdeType, SP, Derived>::local_interp_impl() const{
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+auto BDF<T, SD, OdeSys, SP, Derived>::local_interp_impl() const{
     return make_light_functor([](State& out, const T& t, const Differences& D, const T& t2, const T& habs, int d, size_t order){
         return detail::bdf_interp<T, SD>(out, t, t2, habs*d, D, order);
     },
     D_[idx_D_], this->t_new(), this->stepsize(), this->direction(), this->order_);
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-detail::NewtConv BDF<T, SD, OdeType, SP, Derived>::solve_bdf_system(State& y, const State& y_pred, RhsState& d, RhsState& work, const T& t_new, const T& c, const RhsState& psi, const RealRhs& scale){
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+detail::NewtConv BDF<T, SD, OdeSys, SP, Derived>::solve_bdf_system(State& y, const State& y_pred, RhsState& d, RhsState& work, const T& t_new, const T& c, const RhsState& psi, const RealState& scale){
     using S = value_t<T, SD>;
     for_each<typename SD::rhs_dtor>([](S& d_i){
         d_i = 0;
@@ -388,14 +386,16 @@ detail::NewtConv BDF<T, SD, OdeType, SP, Derived>::solve_bdf_system(State& y, co
     bool converged = false;
     size_t j=0;
     StepResult flag = StepResult::Success;
+    // The correction of each iteration, a displacement of y
+    decltype(auto) dy = dy_scratch_.get();
     for (size_t k=0; k<NEWTON_MAXITER; k++){
-        // work holds f(t_new, y), then the right hand side c*f - psi - d, then the correction dy
+        // work holds f(t_new, y), then the right hand side c*f - psi - d, which lu_solve may overwrite
         this->rhs(work, t_new, y);
         for_each<typename SD::rhs_dtor>([&c](S& w_i, const S& psi_i, const S& d_i){
             w_i = c * w_i - psi_i - d_i;
         }, work, psi, d);
-        SD::JD::linalg::lu_solve(work, A_, piv_, work);
-        dy_norm = rms_norm<SD, T>(work, scale);
+        SD::JD::linalg::lu_solve(dy, A_, piv_, work);
+        dy_norm = rms_norm<T, SD>(dy, scale);
 
         if (dy_norm_old == 0){
             rate = 0;
@@ -407,10 +407,10 @@ detail::NewtConv BDF<T, SD, OdeType, SP, Derived>::solve_bdf_system(State& y, co
             break;
         }
 
-        mixed_for_each<SD>([](S& y_i, S& d_i, const S& dy_i){
+        mixed_for_each<SD>([](S& y_i, const S& dy_i, S& d_i){
             y_i += dy_i;
             d_i += dy_i;
-        }, std::forward_as_tuple(y), std::forward_as_tuple(d, work));
+        }, std::forward_as_tuple(y, dy), std::forward_as_tuple(d));
 
         if (!all_are_finite<T, SD>(y)){
             flag = StepResult::NonFiniteError;
@@ -428,8 +428,8 @@ detail::NewtConv BDF<T, SD, OdeType, SP, Derived>::solve_bdf_system(State& y, co
 
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeType, SP, Derived>::change_D(const T& factor){
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+void BDF<T, SD, OdeSys, SP, Derived>::change_D(const T& factor){
     using S = value_t<T, SD>;
     const size_t n = order_+1;
     detail::compute_R(R_, order_, factor);
@@ -464,8 +464,8 @@ void BDF<T, SD, OdeType, SP, Derived>::change_D(const T& factor){
     n_eq_steps_ = 0;
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeType, SP, Derived>::set_prediction(State& y) const{
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+void BDF<T, SD, OdeSys, SP, Derived>::set_prediction(State& y) const{
     using S = value_t<T, SD>;
     const Differences& D = D_[idx_D_];
 
@@ -483,8 +483,8 @@ void BDF<T, SD, OdeType, SP, Derived>::set_prediction(State& y) const{
     }
 }
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeType, SP, Derived>::set_psi(RhsState& psi) const{
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
+void BDF<T, SD, OdeSys, SP, Derived>::set_psi(RhsState& psi) const{
     using S = value_t<T, SD>;
     const Differences& D = D_[idx_D_];
     const cache_t<T> a = coefs_.ALPHA[order_];

@@ -14,7 +14,7 @@ void check_precision(double tol, double bound){
     using SD = StaticSize<2>;
     REQUIRE(epsilon<T>() * 5 < tol);
     const auto tols = uniform_tolerances<SD, T>(Oscillator::at<SD>(T(0)), T(tol));
-    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), Oscillator::at<SD>(T(0)), tols.rtol, tols.atol);
+    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, as_system<SD, T>(Oscillator{}, Oscillator::at<SD>(T(0))), T(0), Oscillator::at<SD>(T(0)), tols.rtol, tols.atol);
     REQUIRE(solver.advance_until(T(0.25)));
     CHECK_THAT(max_error<SD>(current_state(solver), Oscillator::at<SD>(T(0.25))), IsAtMost(bound));
 }

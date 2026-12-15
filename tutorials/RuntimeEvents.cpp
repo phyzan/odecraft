@@ -120,6 +120,7 @@ int main(){
     T t{0};
     State rtol = {1e-10, 1e-10};
     State atol = {1e-10, 1e-10};
+    State scale = {1, 1}; // the typical size of each coordinate
     T min_step{0.0};
     T max_step{100};
     T stepsize{0};
@@ -127,13 +128,14 @@ int main(){
 
     auto solver = getSolver<SD, SolverPolicy::RichStatic>(
         tags::RK45{},
-        OdeData{.Rhs=
+        define_ode_system<T, SD>(
             ODECRAFT_LAMBDA(out, /*t*/, q) {
                 const T omega{1}; // angular frequency
                 out[0] = q[1];
                 out[1] = - omega*omega*q[0];
             },
-        },
+            scale // the typical size of each coordinate
+        ),
         t,
         y0, // q0
         rtol,

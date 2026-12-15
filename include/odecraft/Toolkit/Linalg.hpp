@@ -1,8 +1,7 @@
 #pragma once
 
-
-#include <concepts>
 #include <cstddef>
+#include <tuple>
 #include <utility>
 
 #include "Tools.hpp"
@@ -11,27 +10,26 @@
 namespace ode{
 
 
-// A state or an rhs-state of the system SD
-template<typename V, typename T, typename SD>
-concept isStateOrRhs = std::same_as<V, state_t<T, SD>> || std::same_as<V, rhs_t<T, SD>>;
 
-// The rms norm of v, a state or an rhs-state of SD, each element in units of the same one of scale,
-// e.g. atol + rtol*|q|
-template<typename SD, typename T, isStateOrRhs<T, SD> V>
-T rms_norm(const V& v, const real_rhs_t<T, SD>& scale){
-    T norm2{0};
+template<typename T, typename SD, typename U>
+T rms_norm(const U& f, const real_state_t<T, SD>& scale){
+    T norm_sqr{0};
     size_t n = 0;
-    const auto add = [&norm2, &n](const value_t<T, SD>& s_i, const T& scale_i){
-        norm2 += SD::norm_sqr(s_i) / (scale_i*scale_i);
-        ++n;
-    };
-    if constexpr (std::same_as<V, state_t<T, SD>>){
-        mixed_for_each<SD>(add, std::forward_as_tuple(v), std::forward_as_tuple(scale));
+    if constexpr (std::is_same_v<U, rhs_t<T, SD>>){
+        mixed_for_each<SD>([&](const T& s_i, const value_t<T, SD>& qdot_i){
+            norm_sqr += SD::norm_sqr(qdot_i) / (s_i * s_i);
+            ++n;
+        }, std::forward_as_tuple(scale), std::forward_as_tuple(f));
     } else {
-        for_each<typename SD::rhs_dtor>(add, v, scale);
+        for_each<typename SD::state_dtor>([&](const T& s_i, const value_t<T, SD>& qdot_i){
+            norm_sqr += SD::norm_sqr(qdot_i) / (s_i * s_i);
+            ++n;
+        }, scale, f);
     }
-    return sqrt(norm2/n);
+
+    return sqrt(norm_sqr / n);
 }
+
 
 template<typename T>
 void inv_mat_row_major(T* out, const T* mat, size_t N, T* work, T* lu, size_t* pivot) {

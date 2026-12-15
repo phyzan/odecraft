@@ -66,14 +66,7 @@ struct SystemDescriptor{
     allows users to define dynamical systems that enforce a strict
     self-consistency of their mathematical properties at compile time.
 
-    The states are the points, and the rhs-states the displacements between them: the solvers
-    keep in rhs-states everything that is not a point, such as h*f, the difference of two
-    states, a correction to a state, and the deviation vector delta_y of the variational
-    equations. The absolute tolerance bounds the errors of a step, which are displacements, so
-    it has the shape of an rhs-state (real_rhs_t), while the relative tolerance weighs the size
-    of each coordinate, so it has the shape of a state (real_state_t). A state moves by an
-    rhs-state, y + h*f, which is why the elements of the two correspond one to one, and why the
-    Jacobian maps rhs-states to rhs-states.
+    The states are the points, and the rhs-states the rhs of the ode system.
 
     A system whose state is its own rhs-state, as in R^n, has state_dtor = rhs_dtor.
 
@@ -125,6 +118,13 @@ struct SystemDescriptor{
         template<typename S, typename From>
         static void resize_like(jacobian_matrix<S>& J, const state_type<From>& ref){
             Derived::JD::resize_like(J, ref);
+        }
+
+        // f(J_ij, rest_ij...) for every entry the jacobian_matrices hold, all of one shape, e.g. to
+        // combine two Jacobians entry by entry
+        template<typename F, typename First, typename... Rest>
+        static void for_each(F&& f, First&& jacmat, Rest&&... rest){
+            Derived::JD::for_each(std::forward<F>(f), std::forward<First>(jacmat), std::forward<Rest>(rest)...);
         }
 
         // Whether f(J_ij, rest_ij...) is true for every entry the jacobian_matrices hold, all of one
@@ -179,8 +179,9 @@ struct SystemDescriptor{
             // template parameters. Templated on T, as below, they take the elements
             // as value_type<T>, and abs() of an element gives a T.
 
-            // The vectors the Jacobian acts on are rhs-states: displacements of the state, such as
-            // delta_q, and corrections to it.
+            // J, and the iteration matrix I - c*J made of it, act on states, displacements of q such
+            // as the corrections of the Newton iterations of BDF, and give rhs-states: dot and dot_add
+            // multiply a state, and lu_solve solves for one.
 
             // The row pivots of an LU factorization
             using pivots_type = typename Derived::JD::linalg::pivots_type; // e.g. std::vector<size_t>;
@@ -188,16 +189,16 @@ struct SystemDescriptor{
 
             // ---- Products ----
 
-            // out = J * v. out must not be v.
-            // The variational equations, d(delta_q)/dt = J * delta_q.
+            // out = J * v, the derivative of the rhs along v, a state in the units of q (e.g. the
+            // deviation of the variational equations, d(delta_q)/dt = J * delta_q). out must not be v.
             template<typename T>
-            static void dot(rhs_type<value_type<T>>& out, const jacobian_matrix<value_type<T>>& J, const rhs_type<value_type<T>>& v){
+            static void dot(rhs_type<value_type<T>>& out, const jacobian_matrix<value_type<T>>& J, const state_type<value_type<T>>& v){
                 Derived::JD::linalg::dot(out, J, v);
             }
 
-            // out += a*J*v. out must not be v.
+            // out += a*J*v, for v a state as in dot. out must not be v.
             template<typename T>
-            static void dot_add(rhs_type<value_type<T>>& out, const T& a, const jacobian_matrix<value_type<T>>& J, const rhs_type<value_type<T>>& v){
+            static void dot_add(rhs_type<value_type<T>>& out, const T& a, const jacobian_matrix<value_type<T>>& J, const state_type<value_type<T>>& v){
                 Derived::JD::linalg::dot_add(out, a, J, v);
             }
 
@@ -220,9 +221,11 @@ struct SystemDescriptor{
                 return Derived::JD::linalg::lu_factor(A, piv);
             }
 
-            // x = A^-1 * b, from the A and piv that lu_factor wrote. x may be b.
+            // x = A^-1 * b, into x, a state of the shape of b, for b an rhs-state, from the A and piv that
+            // lu_factor wrote. b is scratch: it may be overwritten. x may be b, where the two are of the
+            // same type.
             template<typename T>
-            static void lu_solve(rhs_type<value_type<T>>& x, const jacobian_matrix<value_type<T>>& LU, const pivots_type& piv, const rhs_type<value_type<T>>& b){
+            static void lu_solve(state_type<value_type<T>>& x, const jacobian_matrix<value_type<T>>& LU, const pivots_type& piv, rhs_type<value_type<T>>& b){
                 Derived::JD::linalg::lu_solve(x, LU, piv, b);
             }
         };

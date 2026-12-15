@@ -11,115 +11,81 @@ namespace ode{
 
 // ODE PROPERTIES
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::rhs(RhsState& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw){
-    return ode_.Rhs(out, t, q);
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::rhs(RhsState& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw){
+    return ode_sys_.rhs(out, t, q);
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::jac(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw){
-    
-    if constexpr (JP == JacPolicy::Approx){
-        return this->jac_approx(out, t, q);
-    } else if constexpr (JP == JacPolicy::Autodiff){
-        decltype(auto) out_duals = ydot_dual_scratch.get();
-        set_variable_values<SD>(y_duals, q);
-        ode_.Rhs(out_duals, t, std::as_const(y_duals));
-
-        // Row i of the Jacobian is the gradient of f_i, of the shape of the state
-        SD::JD::for_each_row([](value_t<T, SD>& out_ij, const value_t<T, SD>& dfi_dxj){
-            out_ij = dfi_dxj;
-        }, [](const dual_t<T, SD, 1>& fi){
-            return std::tie(fi.grad());
-        }, std::tie(out), out_duals);
-    } else if constexpr (JP == JacPolicy::Nullable){
-        // The Jacobian was declared but may be null at runtime, in which case we fall
-        // back to a numerical approximation (see the note in getJacPolicy).
-        if (ode_.Jac != nullptr){
-            ode_.Jac(out, t, q);
-        } else {
-            return this->jac_approx(out, t, q);
-        }
-    } else {
-        ode_.Jac(out, t, q);
-    } 
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::jac(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw){
+    return ode_sys_.jac(out, t, q);
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::jac(JacMat& out, const T& t, const State& q, const RhsState& dq) const noexcept(!detail::rhs_may_throw){
-    this->jac_approx(out, t, q, dq);
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::jac(JacMat& out, const T& t, const State& q, const State& dq) const noexcept(!detail::rhs_may_throw){
+    return ode_sys_.jac_approx(out, t, q, dq);
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::jac_approx(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw){
-    // The steps follow atol, and are a displacement: an rhs-state
-    decltype(auto) dq = ydot3_scratch.get();
-    fill_findiff_steps<T, SD>(dq, q, this->atol());
-    this->jac_approx(out, t, q, dq);
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::jac_approx(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw){
+    return ode_sys_.jac_approx(out, t, q);
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::jac_approx(JacMat& out, const T& t, const State& q, const RhsState& dq) const noexcept(!detail::rhs_may_throw){
-    // jac_approx works on the shifted point, a state, and the two evaluations around it, rhs-states
-    decltype(auto) y = y_scratch.get();
-    decltype(auto) ydot1 = ydot1_scratch.get();
-    decltype(auto) ydot2 = ydot2_scratch.get();
-
-    ::ode::jac_approx<T, SD>([this, &t](RhsState& out_, const State& q_){
-        this->rhs(out_, t, q_);
-    }, out, y, ydot1, ydot2, q, dq);
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::jac_approx(JacMat& out, const T& t, const State& q, const State& dq) const noexcept(!detail::rhs_may_throw){
+    return ode_sys_.jac_approx(out, t, q, dq);
 }
 
 // PUBLIC ACCESSORS
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const T& BaseSolver<Derived, T, SD, OdeType, SP>::t() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const T& BaseSolver<Derived, T, SD, OdeSys, SP>::t() const{
     return t_true_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const typename BaseSolver<Derived, T, SD, OdeType, SP>::State& BaseSolver<Derived, T, SD, OdeType, SP>::vector_new() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const typename BaseSolver<Derived, T, SD, OdeSys, SP>::State& BaseSolver<Derived, T, SD, OdeSys, SP>::vector_new() const{
     return this->q_new_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const typename BaseSolver<Derived, T, SD, OdeType, SP>::State& BaseSolver<Derived, T, SD, OdeType, SP>::vector_old() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const typename BaseSolver<Derived, T, SD, OdeSys, SP>::State& BaseSolver<Derived, T, SD, OdeSys, SP>::vector_old() const{
     return this->q_old_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const T& BaseSolver<Derived, T, SD, OdeType, SP>::stepsize() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const T& BaseSolver<Derived, T, SD, OdeSys, SP>::stepsize() const{
     return habs_new_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-int BaseSolver<Derived, T, SD, OdeType, SP>::direction() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+int BaseSolver<Derived, T, SD, OdeSys, SP>::direction() const{
     return direction_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const typename BaseSolver<Derived, T, SD, OdeType, SP>::RealState& BaseSolver<Derived, T, SD, OdeType, SP>::rtol() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const typename BaseSolver<Derived, T, SD, OdeSys, SP>::RealState& BaseSolver<Derived, T, SD, OdeSys, SP>::rtol() const{
     return rtol_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const typename BaseSolver<Derived, T, SD, OdeType, SP>::RealRhs& BaseSolver<Derived, T, SD, OdeType, SP>::atol() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const typename BaseSolver<Derived, T, SD, OdeSys, SP>::RealState& BaseSolver<Derived, T, SD, OdeSys, SP>::atol() const {
     return atol_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const T& BaseSolver<Derived, T, SD, OdeType, SP>::min_step() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const T& BaseSolver<Derived, T, SD, OdeSys, SP>::min_step() const{
     return min_step_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const T& BaseSolver<Derived, T, SD, OdeType, SP>::max_step() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const T& BaseSolver<Derived, T, SD, OdeSys, SP>::max_step() const{
     return max_step_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::is_running() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::is_running() const{
     switch (this->status_){
         case StepperStatus::NewStep:
         case StepperStatus::BetweenSteps:
@@ -130,24 +96,24 @@ bool BaseSolver<Derived, T, SD, OdeType, SP>::is_running() const{
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-size_t BaseSolver<Derived, T, SD, OdeType, SP>::step_count() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+size_t BaseSolver<Derived, T, SD, OdeSys, SP>::step_count() const{
     return step_count_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-StepperStatus BaseSolver<Derived, T, SD, OdeType, SP>::status() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+StepperStatus BaseSolver<Derived, T, SD, OdeSys, SP>::status() const{
     return status_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-std::string_view BaseSolver<Derived, T, SD, OdeType, SP>::message() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+std::string_view BaseSolver<Derived, T, SD, OdeSys, SP>::message() const{
     return status_message(this->status_);
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-std::ostream& BaseSolver<Derived, T, SD, OdeType, SP>::ShowState(std::ostream& out) const{
-    decltype(auto) y = y_scratch.get();
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+std::ostream& BaseSolver<Derived, T, SD, OdeSys, SP>::ShowState(std::ostream& out) const{
+    auto y = this->vector_new();
     THIS->FillCurrentState(y);
 
     out << "\n" << 
@@ -163,18 +129,18 @@ std::ostream& BaseSolver<Derived, T, SD, OdeType, SP>::ShowState(std::ostream& o
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const T& BaseSolver<Derived, T, SD, OdeType, SP>::t_ics() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const T& BaseSolver<Derived, T, SD, OdeSys, SP>::t_ics() const{
     return t_ics_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const typename BaseSolver<Derived, T, SD, OdeType, SP>::State& BaseSolver<Derived, T, SD, OdeType, SP>::vector_ics() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const typename BaseSolver<Derived, T, SD, OdeSys, SP>::State& BaseSolver<Derived, T, SD, OdeSys, SP>::vector_ics() const{
     return this->q_ics_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-T BaseSolver<Derived, T, SD, OdeType, SP>::auto_step(const T& t, const State& q) const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+T BaseSolver<Derived, T, SD, OdeSys, SP>::auto_step(const T& t, const State& q) const{
     //returns absolute value of emperically determined first step.
 
     const int dir = this->direction();
@@ -184,35 +150,53 @@ T BaseSolver<Derived, T, SD, OdeType, SP>::auto_step(const T& t, const State& q)
     }
     T h0, d2, h1;
 
-    decltype(auto) scale = real_scratch.get();
-    decltype(auto) y1 = y_scratch.get();
-    decltype(auto) f0 = ydot1_scratch.get();
-    decltype(auto) f1 = ydot2_scratch.get();
+    using S = value_t<T, SD>;
+    const RealState& rtol = this->rtol();
+    const RealState& atol = this->atol();
 
-    mixed_for_each<SD>([](const T& rtol_i, const value_t<T, SD>& q_i, T& s_i, const T& atol_i){
-        s_i = atol_i + rtol_i * abs(q_i);
-    }, std::forward_as_tuple(this->rtol(), q), std::forward_as_tuple(scale, this->atol()));
+    // Buffers of the ode system. The error weight of each coordinate, s_i = atol_i + rtol_i*|q_i|,
+    // is not stored: each norm below computes it from q.
+    decltype(auto) f0 = ode_sys_.rhs_buffers()[0].get();
+    decltype(auto) f1 = ode_sys_.rhs_buffers()[1].get();
+    decltype(auto) y1 = ode_sys_.state_buffers()[0].get();
 
     this->rhs(f0, t, q);
-    T d0 = rms_norm<SD, T>(q, scale);
-    T d1 = rms_norm<SD, T>(f0, scale);
+
+    // d0 = ||q||, d1 = ||f0||: root mean squares weighed by the error weights
+    T d0_sqr = 0, d1_sqr = 0;
+    size_t n = 0;
+    mixed_for_each<SD>([&](const S& q_i, const T& rtol_i, const T& atol_i, const S& f0_i){
+        const T s_i = atol_i + rtol_i * abs(q_i);
+        const T s_sqr = s_i * s_i;
+        d0_sqr += SD::norm_sqr(q_i) / s_sqr;
+        d1_sqr += SD::norm_sqr(f0_i) / s_sqr;
+        ++n;
+    }, std::forward_as_tuple(q, rtol, atol), std::forward_as_tuple(f0));
+    const T d0 = sqrt(d0_sqr / n);
+    const T d1 = sqrt(d1_sqr / n);
+
     if (d0 * 1e5 < 1 || d1 * 1e5 < 1){
         h0 = T(1)/1e6;
     } else {
         h0 = d0/d1/100;
     }
-    mixed_for_each<SD>([&h0, dir](value_t<T, SD>& y1_i, const value_t<T, SD>& q_i, const value_t<T, SD>& f0_i){
+
+    // An explicit Euler step of h0, y1 = q + h0*f0
+    mixed_for_each<SD>([&h0, dir](S& y1_i, const S& q_i, const S& f0_i){
         y1_i = q_i + h0 * dir * f0_i;
     }, std::forward_as_tuple(y1, q), std::forward_as_tuple(f0));
 
     this->rhs(f1, t+h0*dir, y1);
 
-    // f1 - f0, into f1: it is not used anymore below
-    for_each<typename SD::rhs_dtor>([](value_t<T, SD>& f1_i, const value_t<T, SD>& f0_i){
-        f1_i -= f0_i;
-    }, f1, f0);
-    
-    d2 = rms_norm<SD, T>(f1, scale) / h0;
+    // d2 = ||f1 - f0|| / h0, weighed by the same weights, without storing f1 - f0
+    T d2_sqr = 0;
+    mixed_for_each<SD>([&d2_sqr](const S& q_i, const T& rtol_i, const T& atol_i, const S& f1_i, const S& f0_i){
+        const T s_i = atol_i + rtol_i * abs(q_i);
+        const S df_i = f1_i - f0_i;
+        d2_sqr += SD::norm_sqr(df_i) / (s_i * s_i);
+    }, std::forward_as_tuple(q, rtol, atol), std::forward_as_tuple(f1, f0));
+    d2 = sqrt(d2_sqr / n) / h0;
+
     if (d1 <= 1e-15 && d2 <= 1e-15){
         h1 = std::max<T>(T(1e-6), h0*1e-3);
     }else{
@@ -221,20 +205,20 @@ T BaseSolver<Derived, T, SD, OdeType, SP>::auto_step(const T& t, const State& q)
     return std::clamp<T>(std::min<T>(100*h0, h1), min_step(), max_step());
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-T BaseSolver<Derived, T, SD, OdeType, SP>::auto_step() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+T BaseSolver<Derived, T, SD, OdeSys, SP>::auto_step() const{
     return auto_step(this->t_new(), this->vector_new());
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-std::unique_ptr<typename BaseSolver<Derived, T, SD, OdeType, SP>::clone_type> BaseSolver<Derived, T, SD, OdeType, SP>::clone() const {
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+std::unique_ptr<typename BaseSolver<Derived, T, SD, OdeSys, SP>::clone_type> BaseSolver<Derived, T, SD, OdeSys, SP>::clone() const {
     return std::make_unique<Derived>(*THIS);
 }
 
 // PUBLIC MODIFIERS
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::advance(){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::advance(){
     if (this->is_running()){
         return THIS->PerformStep();
     } else {
@@ -244,20 +228,20 @@ bool BaseSolver<Derived, T, SD, OdeType, SP>::advance(){
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::advance_until(const T& time){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::advance_until(const T& time){
     return this->generic_advance_until(time, nullptr, nullptr);
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-BoxedInterp<T, SD> BaseSolver<Derived, T, SD, OdeType, SP>::interpolate_until(const T& time){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+BoxedInterp<T, SD> BaseSolver<Derived, T, SD, OdeSys, SP>::interpolate_until(const T& time){
     return this->generic_interpolate_until(time, nullptr);
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::advance_by(T interval){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::advance_by(T interval){
     if (interval < 0){
         throw std::logic_error("Interval must be non-negative in advance_by. Its sign is determined by the solver's direction of integration.");
     }
@@ -265,8 +249,8 @@ bool BaseSolver<Derived, T, SD, OdeType, SP>::advance_by(T interval){
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::SetICs(T t0, State y0, T stepsize, int direction){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::SetICs(T t0, State y0, T stepsize, int direction){
     
     if (direction != 1 && direction != -1 && direction != 0){
         throw std::domain_error("Integration direction must be 1, -1, or 0");
@@ -300,8 +284,8 @@ bool BaseSolver<Derived, T, SD, OdeType, SP>::SetICs(T t0, State y0, T stepsize,
 
 //====================== STATIC OVERRIDES =====================================
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-BoxedInterp<T, SD> BaseSolver<Derived, T, SD, OdeType, SP>::state_interpolator(int bdr1, int bdr2) const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+BoxedInterp<T, SD> BaseSolver<Derived, T, SD, OdeSys, SP>::state_interpolator(int bdr1, int bdr2) const{
     if (this->t_old() == this->t_new()){
         return pbox::make_box<LocalInterpolator<T, SD>>(this->t(), q_new_);
     } else {
@@ -312,8 +296,8 @@ BoxedInterp<T, SD> BaseSolver<Derived, T, SD, OdeType, SP>::state_interpolator(i
 }
 
 /// @brief Non-owning interpolator for the closed interval [t_old, t_new]. Valid while the solver is not advanced or goes out of scope
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-auto BaseSolver<Derived, T, SD, OdeType, SP>::light_interp() const {
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+auto BaseSolver<Derived, T, SD, OdeSys, SP>::light_interp() const {
     return [f = THIS->local_interp_impl(), this](State& out, const T& t){
         if (t == this->t_old()) {
             copy_state<typename SD::state_dtor>(out, q_old_);
@@ -328,8 +312,8 @@ auto BaseSolver<Derived, T, SD, OdeType, SP>::light_interp() const {
 }
 
 /// @brief Interpolator for the closed interval [t_old, t_new], detached from the Solver. Can be expensive to construct
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-auto BaseSolver<Derived, T, SD, OdeType, SP>::heavy_interp() const {
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+auto BaseSolver<Derived, T, SD, OdeSys, SP>::heavy_interp() const {
     return [
         f = THIS->local_interp_impl().detach(),
         d = this->direction(),
@@ -354,8 +338,8 @@ auto BaseSolver<Derived, T, SD, OdeType, SP>::heavy_interp() const {
     };
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::FillCurrentState(State& out) const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::FillCurrentState(State& out) const{
 
     switch (status_){
         case StepperStatus::BetweenSteps:
@@ -373,8 +357,8 @@ void BaseSolver<Derived, T, SD, OdeType, SP>::FillCurrentState(State& out) const
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::Reset(){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::Reset(){
     if (this->has_valid_ics()){
         status_ = StepperStatus::NewStep;
         step_count_ = 0;
@@ -392,30 +376,30 @@ void BaseSolver<Derived, T, SD, OdeType, SP>::Reset(){
 // HELPER METHODS
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::set_status(StepperStatus new_status){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::set_status(StepperStatus new_status){
     this->status_ = new_status;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const T& BaseSolver<Derived, T, SD, OdeType, SP>::t_new() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const T& BaseSolver<Derived, T, SD, OdeSys, SP>::t_new() const{
     return this->t_new_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-const T& BaseSolver<Derived, T, SD, OdeType, SP>::t_old() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+const T& BaseSolver<Derived, T, SD, OdeSys, SP>::t_old() const{
     return this->t_old_;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::warn_dead() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::warn_dead() const{
 #ifndef ODECRAFT_NO_WARN
     this->cerr("\nIntegrator has permanently stopped");
 #endif
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::ReAdjust(const State& new_state){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::ReAdjust(const State& new_state){
     t_new_ = this->t();
     habs_new_ = this->stepsize();
     copy_state<typename SD::state_dtor>(q_new_, new_state);
@@ -429,8 +413,8 @@ void BaseSolver<Derived, T, SD, OdeType, SP>::ReAdjust(const State& new_state){
     // that are valid for [old_state, new_state] pair before re-adjusting
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::has_valid_ics() const {
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::has_valid_ics() const {
     switch (status_){
         case StepperStatus::BadICS:
         case StepperStatus::Uninitialized:
@@ -440,25 +424,24 @@ bool BaseSolver<Derived, T, SD, OdeType, SP>::has_valid_ics() const {
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::ValidateICs(const T& t0, const State& q0) const {
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::ValidateICs(const T& t0, const State& q0) const {
     if (!all_are_finite<T, SD>(q0) || !isFastFinite(t0)){
         return false;
     }
-    decltype(auto) f0 = this->ydot1_scratch.get();
-
+    decltype(auto) f0 = ode_sys_.rhs_buffers()[0].get();
     this->rhs(f0, t0, q0);
 
     return rhs_all_are_finite<T, SD>(f0);
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::is_at_new_state() const{
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::is_at_new_state() const{
     return status_ == StepperStatus::NewStep;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::cerr(const std::string& message) const {
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::cerr(const std::string& message) const {
     // One write, so that messages from concurrent solvers never interleave. It starts by clearing
     // the console line, in case a progress line (drawn with \r and no newline) is on it.
     std::cerr << ("\033[2K\r" + message + "\n");
@@ -466,45 +449,39 @@ void BaseSolver<Derived, T, SD, OdeType, SP>::cerr(const std::string& message) c
 
 // PROTECTED CONSTRUCTOR
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-BaseSolver<Derived, T, SD, OdeType, SP>::BaseSolver(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events) :
-    y_scratch(q0), ydot1_scratch(rhs_like<SD>(q0)), ydot2_scratch(rhs_like<SD>(q0)), ydot3_scratch(rhs_like<SD>(q0)), real_scratch(atol),
-    ode_(std::move(ode)),
-    t_ics_(t0), habs_ics_(0), t_old_(t0), t_new_(t0), t_true_(t0), habs_new_(0),
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+BaseSolver<Derived, T, SD, OdeSys, SP>::BaseSolver(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events) :
+    ode_sys_(std::move(ode)),
+    t_ics_(t0), t_old_(t0), t_new_(t0), t_true_(t0),
+    habs_ics_(0), habs_new_(0),
     min_step_(min_step), max_step_(max_step == 0 ? inf<T>() : max_step),
     q_ics_(q0), q_old_(q0), q_new_(std::move(q0)),
     rtol_(std::move(rtol)), atol_(std::move(atol)), direction_(direction){
 
-        if constexpr (JP == JacPolicy::Autodiff){
-            decltype(auto) ydot_duals = ydot_dual_scratch.get();
-            SD::resize_like(ydot_duals, q_new_);
-            xdiff::set_variables<value_t<T, SD>, typename SD::state_dtor, 1>(y_duals, q_new_);
-        }
-
-        if (abs(direction) != 1){
-            throw std::runtime_error("The integration direction must be 1 or -1");
-        } else if (stepsize < 0){
-            throw std::runtime_error("The stepsize argument cannot be negative");
-        } else if (max_step_ < min_step_){
-            throw std::runtime_error("Maximum allowed stepsize cannot be smaller than minimum allowed stepsize");
-        } else if (!BaseSolver::ValidateICs(t0, q_new_)){
-            status_ = StepperStatus::BadICS;
-        } else if (events.size() > 0){
-            throw std::invalid_argument("Cannot instantiate a Solver with events when it is declared with a non-rich SolverPolicy");
+    if (abs(direction) != 1){
+        throw std::runtime_error("The integration direction must be 1 or -1");
+    } else if (stepsize < 0){
+        throw std::runtime_error("The stepsize argument cannot be negative");
+    } else if (max_step_ < min_step_){
+        throw std::runtime_error("Maximum allowed stepsize cannot be smaller than minimum allowed stepsize");
+    } else if (!BaseSolver::ValidateICs(t0, q_new_)){
+        status_ = StepperStatus::BadICS;
+    } else if (events.size() > 0){
+        throw std::invalid_argument("Cannot instantiate a Solver with events when it is declared with a non-rich SolverPolicy");
+    } else {
+        if (stepsize == 0){
+            habs_ics_ = habs_new_ = this->auto_step(t0, q_new_);
         } else {
-            if (stepsize == 0){
-                habs_ics_ = habs_new_ = this->auto_step(t0, q_new_);
-            } else {
-                habs_ics_ = habs_new_ = abs(stepsize);
-            }
+            habs_ics_ = habs_new_ = abs(stepsize);
         }
+    }
 }
 
 
 // PRIVATE METHODS
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::validate_it(StepResult result, const T& new_time){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::validate_it(StepResult result, const T& new_time){
     bool success = true;
     switch (result){
         case StepResult::Success:
@@ -548,8 +525,8 @@ bool BaseSolver<Derived, T, SD, OdeType, SP>::validate_it(StepResult result, con
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeType, SP>::move_state(const T& time){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+void BaseSolver<Derived, T, SD, OdeSys, SP>::move_state(const T& time){
     assert( (this->le(time, this->t_new())) && "Out of bounds time requested in move_state");
 
     if (time != this->t_new()) {
@@ -562,8 +539,8 @@ void BaseSolver<Derived, T, SD, OdeType, SP>::move_state(const T& time){
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::lt(const T& t_a, const T& t_b) const {
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::lt(const T& t_a, const T& t_b) const {
     if (direction_ == 1){
         return t_a < t_b;
     } else {
@@ -571,8 +548,8 @@ bool BaseSolver<Derived, T, SD, OdeType, SP>::lt(const T& t_a, const T& t_b) con
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::le(const T& t_a, const T& t_b) const {
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::le(const T& t_a, const T& t_b) const {
     if (direction_ == 1){
         return t_a <= t_b;
     } else {
@@ -580,8 +557,8 @@ bool BaseSolver<Derived, T, SD, OdeType, SP>::le(const T& t_a, const T& t_b) con
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-StepResult BaseSolver<Derived, T, SD, OdeType, SP>::adapt_it(State& q_out, T& t_out, T& habs_out){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+StepResult BaseSolver<Derived, T, SD, OdeSys, SP>::adapt_it(State& q_out, T& t_out, T& habs_out){
     if constexpr (detail::rhs_may_throw){
         // A callback that throws abandons the step midway: q_old_ may hold part of it (see
         // take_step), and the stepper's caches may too. So the solver ends up as after a failed
@@ -614,8 +591,8 @@ StepResult BaseSolver<Derived, T, SD, OdeType, SP>::adapt_it(State& q_out, T& t_
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::take_step(T& t_out, T& habs_out){
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::take_step(T& t_out, T& habs_out){
     StepResult result = adapt_it(q_old_, t_out, habs_out);
     if (!validate_it(result, t_out)){
         return false;
@@ -629,9 +606,9 @@ bool BaseSolver<Derived, T, SD, OdeType, SP>::take_step(T& t_out, T& habs_out){
     return true;
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
 template<typename... Args>
-bool BaseSolver<Derived, T, SD, OdeType, SP>::PerformStep(Args&&... args){
+bool BaseSolver<Derived, T, SD, OdeSys, SP>::PerformStep(Args&&... args){
     const int d = this->direction();
     if constexpr (sizeof...(Args) > 0){
         T time_floor = nearest_time(args...);
@@ -676,16 +653,16 @@ bool BaseSolver<Derived, T, SD, OdeType, SP>::PerformStep(Args&&... args){
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
 template<typename... U>
-T BaseSolver<Derived, T, SD, OdeType, SP>::nearest_time(const U&... t) const{
+T BaseSolver<Derived, T, SD, OdeSys, SP>::nearest_time(const U&... t) const{
     static_assert(sizeof...(U) > 0, "BaseSolver::nearest_time requires at least one argument");
     return nearest_time_priv(t...);
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
 template<typename A, typename... Rest>
-const T& BaseSolver<Derived, T, SD, OdeType, SP>::nearest_time_priv(const A& t_a, const Rest&... t_rest) const{
+const T& BaseSolver<Derived, T, SD, OdeSys, SP>::nearest_time_priv(const A& t_a, const Rest&... t_rest) const{
     if constexpr (sizeof...(Rest) > 0){
         return nearest_time_helper(t_a, t_rest...);
     } else {
@@ -693,9 +670,9 @@ const T& BaseSolver<Derived, T, SD, OdeType, SP>::nearest_time_priv(const A& t_a
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
 template<typename A, typename B, typename... Rest>
-const T& BaseSolver<Derived, T, SD, OdeType, SP>::nearest_time_helper(const A& t_a, const B& t_b, const Rest&... t_rest) const{
+const T& BaseSolver<Derived, T, SD, OdeSys, SP>::nearest_time_helper(const A& t_a, const B& t_b, const Rest&... t_rest) const{
     if constexpr (sizeof...(Rest) > 0){
         return nearest_time_helper(nearest_of(t_a, t_b), t_rest...);
     }else{
@@ -703,9 +680,9 @@ const T& BaseSolver<Derived, T, SD, OdeType, SP>::nearest_time_helper(const A& t
     }
 }
 
-template<typename Derived, typename T, typename SD, typename OdeType, SolverPolicy SP>
+template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
 template<typename A, typename B>
-const T& BaseSolver<Derived, T, SD, OdeType, SP>::nearest_of(const A& t_a, const B& t_b) const{
+const T& BaseSolver<Derived, T, SD, OdeSys, SP>::nearest_of(const A& t_a, const B& t_b) const{
     if (this->direction() == 1){
         return (t_a < t_b ? t_a : t_b);
     }else{

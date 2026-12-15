@@ -5,6 +5,7 @@ The one way the library walks the elements of states, rhs-states and Jacobians: 
 free functions, never through the descriptors' own, e.g.
 
     for_each<typename SD::rhs_dtor>(f, out, a, b);
+    for_each<typename SD::JD>(f, B, J);
     all_true<typename SD::state_dtor>(f, q);
     all_true<typename SD::JD>(f, J);
     mixed_for_each<SD>(f, std::forward_as_tuple(y, q), std::forward_as_tuple(k));
@@ -55,11 +56,16 @@ inline constexpr bool is_jacobian_of = requires (const std::remove_cvref_t<X>& x
 
 /**
  * @brief f(x0_i, x_i...) for each element i of the states x0, x... of the State Descriptor D, in
- * lockstep, e.g. for_each<typename SD::rhs_dtor>(f, out, a, b).
+ * lockstep, e.g. for_each<typename SD::rhs_dtor>(f, out, a, b). Or D is a Jacobian Descriptor
+ * (SD::JD) and x0, x... its jacobian_matrices, all of one shape, and i each entry they hold.
  */
 template<typename D, typename F, typename X0, typename... X>
 void for_each(F&& f, X0&& x0, X&&... x){
-    static_assert(is_state_of<D, X0> && (is_state_of<D, X> && ...), "for_each<D>: every argument must be a state of D, D::state_type<S> for some S");
+    if constexpr (detail::describes_jacobians<D>){
+        static_assert(is_jacobian_of<D, X0> && (is_jacobian_of<D, X> && ...), "for_each<JD>: every argument must be a Jacobian of JD, JD::jacobian_matrix<S> for some S");
+    } else {
+        static_assert(is_state_of<D, X0> && (is_state_of<D, X> && ...), "for_each<D>: every argument must be a state of D, D::state_type<S> for some S");
+    }
     D::for_each(std::forward<F>(f), std::forward<X0>(x0), std::forward<X>(x)...);
 }
 

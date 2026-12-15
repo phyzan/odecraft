@@ -24,25 +24,24 @@ void rk4_interp(state_t<T, SD>& out, const T& t, const T& t1, const T& t2, const
 } // namespace ode::detail
 
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived = void>
-class RK4 : public detail::BaseDispatcher<GetDerived<RK4<T, SD, OdeType, SP, Derived>, Derived>, T, SD, OdeType, SP>{
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
+class RK4 : public detail::BaseDispatcher<GetDerived<RK4<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>{
 
     ODECRAFT_DERIVED_STEPPER;
 
-    using Base = detail::BaseDispatcher<GetDerived<RK4<T, SD, OdeType, SP, Derived>, Derived>, T, SD, OdeType, SP>;
+    using Base = detail::BaseDispatcher<GetDerived<RK4<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>;
 
 public:
     using State = state_t<T, SD>;
     using RhsState = rhs_t<T, SD>;
     using RealState = real_state_t<T, SD>;
-    using RealRhs = real_rhs_t<T, SD>;
 
     static constexpr size_t         Nstages = 4;
     static constexpr int            ERR_EST_ORDER = 4;
     static constexpr size_t         INTERP_ORDER = 4;
     static constexpr bool           IS_IMPLICIT = false;
 
-    RK4(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    RK4(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
 
     DEFAULT_RULE_OF_FOUR(RK4)
 

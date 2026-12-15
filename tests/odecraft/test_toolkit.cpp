@@ -1,11 +1,13 @@
 // The toolkit: root finding, norms and linear algebra, the containers and functors the solvers
-// are built from, small numeric helpers, and the compile-time concepts that decide how a system
-// is differentiated.
+// are built from, small numeric helpers, the compile-time concepts on callables, and the kinds of
+// ode system, which decide how a system is differentiated.
 
 #include "../support/odecraft_test.hpp" // IWYU pragma: keep
 
 #include <array>
+#include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -59,7 +61,7 @@ TEMPLATE_TEST_CASE("Root mean square norms weigh each component by its scale", "
     using SD = StaticSize<4>;
     const auto q = make_state<SD, T>({1, -1, 3, -3});
     // With scales (1, 1, 3, 3) every component weighs 1
-    CHECK_THAT(rel_error(ode::rms_norm<SD, T>(q, make_rhs<SD, T>({1, 1, 3, 3})), T(1)), IsAtMost(4 * epsilon<T>()));
+    CHECK_THAT(rel_error(ode::rms_norm<T, SD>(q, make_state<SD, T>({1, 1, 3, 3})), T(1)), IsAtMost(4 * epsilon<T>()));
 }
 
 TEMPLATE_TEST_CASE("Dense matrices are inverted multiplied and reduced to their determinant", "[toolkit][linalg]", ODECRAFT_TEST_SCALARS){
@@ -215,7 +217,7 @@ TEMPLATE_TEST_CASE("Numeric helpers", "[toolkit]", ODECRAFT_TEST_SCALARS){
         CHECK(out == b);
         ode::set_min(out, a, b);
         CHECK(out == a);
-        CHECK(ode::max_elem<T, SD>(make_rhs<SD, T>({1, 5, 2})) == T(5));
+        CHECK(ode::max_elem<T, SD>(make_state<SD, T>({1, 5, 2})) == T(5));
     }
     SECTION("step resizing within bounds"){
         T habs = 1, factor = 3;
@@ -288,27 +290,39 @@ TEST_CASE("Every stepper status has a message", "[toolkit][status]"){
 }
 
 
-TEST_CASE("The Jacobian policy follows from what a system provides", "[toolkit][concepts][jacobian]"){
+TEST_CASE("Each kind of ode system carries its Jacobian policy", "[toolkit][concepts][jacobian]"){
     using T = double;
     using SD = StaticSize<2>;
-    using State = state_t<T, SD>;
-    using RhsState = rhs_t<T, SD>;
-    using JacMat = jacmat_t<T, SD>;
+    using Generic = RhsOf<Oscillator>;
+    using Plain = RhsOf<PlainOscillator<T, SD>>;
+    const auto scale = uniform_like<SD, T>(Oscillator::at<SD>(T(0)), T(1e-8));
 
-    // An Rhs written for any state type is differentiated automatically
-    STATIC_REQUIRE(ode::getJacPolicy<T, SD, Oscillator>() == ode::JacPolicy::Autodiff);
-    STATIC_REQUIRE(ode::supportsDualRhs<Oscillator, 2, T, SD>);
-    // One that only takes its own states is differenced
-    STATIC_REQUIRE(ode::getJacPolicy<T, SD, PlainOscillator<T, SD>>() == ode::JacPolicy::Approx);
-    STATIC_REQUIRE_FALSE(ode::supportsDualRhs<PlainOscillator<T, SD>, 1, T, SD>);
-    // An explicit Jacobian always wins, a nullable one is checked at runtime
-    STATIC_REQUIRE(ode::getJacPolicy<T, SD, OscillatorWithJac<T, SD>>() == ode::JacPolicy::Exact);
-    STATIC_REQUIRE(ode::getJacPolicy<T, SD, NullableNonlinear<T, SD>>() == ode::JacPolicy::Nullable);
+    // An Rhs written for any state type takes duals, and directional ones; one that only takes its
+    // own states takes neither
+    STATIC_REQUIRE(ode::supportsDualRhs<Generic, 2, T, SD>);
+    STATIC_REQUIRE(ode::supportsDirDualRhs<Generic, T, SD>);
+    STATIC_REQUIRE_FALSE(ode::supportsDualRhs<Plain, 1, T, SD>);
+    STATIC_REQUIRE_FALSE(ode::supportsDirDualRhs<Plain, T, SD>);
 
-    STATIC_REQUIRE(ode::hasRhsFunc<Oscillator, T, State, RhsState>);
-    STATIC_REQUIRE(ode::hasJacFunc<OscillatorWithJac<T, SD>, T, State, JacMat>);
-    STATIC_REQUIRE_FALSE(ode::hasJacFunc<PlainOscillator<T, SD>, T, State, JacMat>);
-    STATIC_REQUIRE(ode::hasNullableJac<NullableNonlinear<T, SD>>);
+    // The factory chooses the kind, and with it how the Jacobian is computed
+    using ApproxSys = decltype(ode::define_ode_system<T, SD>(Generic{}, scale));
+    using GenericSys = decltype(ode::define_generic_ode_system<T, SD>(Generic{}, scale));
+    using ExactSys = decltype(ode::define_stiff_ode_system<T, SD>(Plain{}, JacOf<OscillatorWithJac<T, SD>>{}, scale));
+    STATIC_REQUIRE(has_findiff_jac<ApproxSys>);
+    STATIC_REQUIRE(has_autodiff_jac<GenericSys>);
+    STATIC_REQUIRE_FALSE(has_user_jac<GenericSys>);
+    STATIC_REQUIRE(has_user_jac<ExactSys>);
+    STATIC_REQUIRE(has_user_jac<NullableNonlinear<T, SD>>);
+    STATIC_REQUIRE_FALSE(ExactSys::hasNullableJac);
+    STATIC_REQUIRE(NullableNonlinear<T, SD>::hasNullableJac);
+
+    // A solver holds its system as given
+    STATIC_REQUIRE(std::is_same_v<system_of<ode::RK45<T, SD, GenericSys, ode::SolverPolicy::Static>>, GenericSys>);
+
+    STATIC_REQUIRE(ode::traits::isOdeSystem<ApproxSys, T, SD>);
+    STATIC_REQUIRE(ode::traits::isOdeSystem<GenericSys, T, SD>);
+    STATIC_REQUIRE(ode::traits::isOdeSystem<ExactSys, T, SD>);
+    STATIC_REQUIRE_FALSE(ode::traits::isOdeSystem<Oscillator, T, SD>);
     STATIC_REQUIRE(ode::isNullable<std::function<void()>>);
     STATIC_REQUIRE_FALSE(ode::isNullable<int>);
 }
@@ -335,28 +349,36 @@ TEST_CASE("Callables are classified by the concepts the solvers constrain on", "
     STATIC_REQUIRE_FALSE(ode::isArray<int, T>);
 }
 
-TEST_CASE("OdeData deduces the types of its callables", "[toolkit]"){
-    using State = std::array<double, 2>;
+TEST_CASE("The ode system factories hold the Rhs and scale of a system", "[toolkit]"){
+    using T = double;
+    using SD = StaticSize<2>;
+    using State = state_t<T, SD>;
     const auto rhs = ODECRAFT_LAMBDA(out, t, q){ out[0] = q[1]; out[1] = -q[0]; };
+    const auto scale = uniform_like<SD, T>(State{1, 0}, T(1e-8));
 
-    auto rhs_only = ode::OdeData{rhs};
-    STATIC_REQUIRE(std::is_same_v<decltype(rhs_only)::JacType, std::nullptr_t>);
-    CHECK(rhs_only.Jac == nullptr);
+    const auto system = ode::define_ode_system<T, SD>(rhs, scale);
+    auto out = ode::rhs_like<T, SD>(State{1, 2});
+    system.rhs(out, 0.0, State{1, 2});
+    CHECK(same_state<SD>(out, make_rhs<SD, T>({2, -1})));
+    CHECK(same_state<SD>(system.scale(), scale));
 
-    const auto jac = [](jacmat_t<double, StaticSize<2>>& /*J*/, double /*t*/, const State& /*q*/){};
-    auto both = ode::OdeData{rhs, jac};
-    STATIC_REQUIRE(std::is_same_v<decltype(both)::JacType, std::remove_const_t<decltype(jac)>>);
+    // Every kind differences the Rhs alike, and the generic one also differentiates it
+    auto J_exact = make_jacmat<SD, T>(State{1, 2});
+    Oscillator::jacobian<SD, T>(J_exact);
+    auto J = J_exact;
+    system.jac(J, 0.0, State{1, 2});
+    CHECK_THAT(max_matrix_error(J, J_exact, 2), IsAtMost(1e-6));
+    ode::define_generic_ode_system<T, SD>(rhs, scale).jac(J, 0.0, State{1, 2});
+    CHECK(max_matrix_error(J, J_exact, 2).value == 0);
 
-#if !defined(__clang__) || __clang_major__ >= 17
-    // The designated-initializer spelling deduces the same types. It needs CTAD for aggregates,
-    // which Clang only has from 17
-    STATIC_REQUIRE(std::is_same_v<decltype(ode::OdeData{.Rhs = rhs}), decltype(rhs_only)>);
-    STATIC_REQUIRE(std::is_same_v<decltype(ode::OdeData{.Rhs = rhs, .Jac = jac}), decltype(both)>);
-#endif
+    // A null Jacobian falls back to differences
+    const auto stiff = ode::define_stiff_ode_system<T, SD>(rhs, std::function<void(jacmat_t<T, SD>&, T, const State&)>{}, scale);
+    CHECK_FALSE(stiff.has_jac());
+    stiff.jac(J, 0.0, State{1, 2});
+    CHECK_THAT(max_matrix_error(J, J_exact, 2), IsAtMost(1e-6));
 
-    State out{};
-    rhs_only.Rhs(out, 0.0, State{1, 2});
-    CHECK(out == State{2, -1});
+    // scale must be positive in every coordinate
+    CHECK_THROWS_AS((ode::define_ode_system<T, SD>(rhs, uniform_like<SD, T>(State{1, 0}, T(0)))), std::logic_error);
 }
 
 TEST_CASE("cache_t and scratch_t copy what is cheap and refer to the rest", "[toolkit]"){

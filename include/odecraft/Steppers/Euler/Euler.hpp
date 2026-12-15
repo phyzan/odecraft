@@ -4,27 +4,26 @@
 
 namespace ode{
 
-template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived = void>
-class Euler : public detail::BaseDispatcher<GetDerived<Euler<T, SD, OdeType, SP, Derived>, Derived>, T, SD, OdeType, SP>{
+template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
+class Euler : public detail::BaseDispatcher<GetDerived<Euler<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>{
 
     ODECRAFT_DERIVED_STEPPER;
     
-    using Base = detail::BaseDispatcher<GetDerived<Euler<T, SD, OdeType, SP, Derived>, Derived>, T, SD, OdeType, SP>;
+    using Base = detail::BaseDispatcher<GetDerived<Euler<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>;
 
 public:
     using State = state_t<T, SD>;
     using RhsState = rhs_t<T, SD>;
     using RealState = real_state_t<T, SD>;
-    using RealRhs = real_rhs_t<T, SD>;
 
     static constexpr int ERR_EST_ORDER = 1;
     static constexpr bool IS_IMPLICIT = false;
 
     DEFAULT_RULE_OF_FOUR(Euler)
-    Euler(OdeType ode, T t0, const State& q0, T stepsize, int dir=1, EventList<T, State> events = {});
+    Euler(OdeSys ode, T t0, const State& q0, T stepsize, int dir=1, EventList<T, State> events = {});
 
     // Constructor signature that follows the main constructor pattern
-    Euler(OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    Euler(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
 
 protected:
 

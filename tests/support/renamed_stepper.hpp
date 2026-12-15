@@ -12,10 +12,10 @@
 
 namespace odetest {
 
-template<typename T, typename SD, typename OdeType, ode::SolverPolicy SP, typename Derived = void>
-class RenamedRK45 : public ode::RK45<T, SD, OdeType, SP, ode::GetDerived<RenamedRK45<T, SD, OdeType, SP, Derived>, Derived>> {
+template<typename T, typename SD, typename OdeSys, ode::SolverPolicy SP, typename Derived = void>
+class RenamedRK45 : public ode::RK45<T, SD, OdeSys, SP, ode::GetDerived<RenamedRK45<T, SD, OdeSys, SP, Derived>, Derived>> {
     ODECRAFT_DERIVED_STEPPER;
-    using Base = ode::RK45<T, SD, OdeType, SP, ode::GetDerived<RenamedRK45<T, SD, OdeType, SP, Derived>, Derived>>;
+    using Base = ode::RK45<T, SD, OdeSys, SP, ode::GetDerived<RenamedRK45<T, SD, OdeSys, SP, Derived>, Derived>>;
 public:
     using Base::Base;
 };

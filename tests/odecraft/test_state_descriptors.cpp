@@ -89,11 +89,12 @@ TEMPLATE_TEST_CASE("The Jacobian descriptor solves and multiplies with its matri
     using T = TestType;
     const double tol = 100 * epsilon<T>();
 
-    // The matrices act on rhs-states, and are shaped by the state they are taken at
+    // The matrices take states, displacements of q, to rhs-states, and are shaped by the state they
+    // are taken at
     for_each_type<AllKinds<3>>([&]<typename SD>(){
         DYNAMIC_SECTION(kind_name<SD>){
             using JD = typename SD::JD;
-            const auto x_exact = make_rhs<SD, T>({1, -2, 3});
+            const auto x_exact = make_state<SD, T>({1, -2, 3});
             auto A = make_jacmat<SD, T>(make_state<SD, T>({0, 0, 0}));
             fill_pivoting_matrix<SD, T>(A);
             // b = A * x_exact = (-1, 2, 0)
@@ -101,6 +102,7 @@ TEMPLATE_TEST_CASE("The Jacobian descriptor solves and multiplies with its matri
 
             SECTION("dot and dot_add multiply with the matrix"){
                 auto out = make_rhs<SD, T>({0, 0, 0});
+                // Both multiply a state, and give an rhs-state
                 JD::linalg::dot(out, A, x_exact);
                 CHECK_THAT(max_error<SD>(out, b), IsAtMost(tol));
 
@@ -126,18 +128,28 @@ TEMPLATE_TEST_CASE("The Jacobian descriptor solves and multiplies with its matri
                 CHECK_THAT(abs_error(M(1, 2), T(-6)), IsAtMost(tol));
                 CHECK(ode::all_true<JD>([](const T& x){ return x <= 0; }, M));
             }
+            SECTION("for_each visits every entry of matrices of one shape together"){
+                auto M = A;
+                ode::for_each<JD>([](T& m, const T& a){ m = 2*a + 1; }, M, A);
+                CHECK(ode::all_true<JD>([](const T& m, const T& a){ return m == 2*a + 1; }, M, A));
+            }
             SECTION("lu_factor and lu_solve solve the system, in place too"){
                 typename JD::linalg::pivots_type piv{};
                 auto LU = A;
                 REQUIRE(JD::linalg::lu_factor(LU, piv));
 
-                auto x = make_rhs<SD, T>({0, 0, 0});
-                JD::linalg::lu_solve(x, LU, piv, b);
+                // A state, from an rhs-state that it may overwrite
+                auto x = make_state<SD, T>({0, 0, 0});
+                auto rhs = b;
+                JD::linalg::lu_solve(x, LU, piv, rhs);
                 CHECK_THAT(max_error<SD>(x, x_exact), IsAtMost(tol));
 
-                auto in_place = b;
-                JD::linalg::lu_solve(in_place, LU, piv, in_place);
-                CHECK_THAT(max_error<SD>(in_place, x_exact), IsAtMost(tol));
+                // In place, where the two are of one type
+                if constexpr (!is_split<SD>){
+                    auto in_place = b;
+                    JD::linalg::lu_solve(in_place, LU, piv, in_place);
+                    CHECK_THAT(max_error<SD>(in_place, x_exact), IsAtMost(tol));
+                }
             }
             SECTION("lu_factor reports a singular matrix"){
                 auto S = A;

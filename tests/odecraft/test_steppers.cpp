@@ -46,7 +46,7 @@ TEMPLATE_TEST_CASE("Every stepper follows the exact solution forward and backwar
 template<typename Stepper, typename T>
 double fixed_step_error(const T& h, const T& t_end){
     using SD = StaticSize<2>;
-    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), Oscillator::at<SD>(T(0)),
+    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, as_system<SD, T>(Oscillator{}, Oscillator::at<SD>(T(0))), T(0), Oscillator::at<SD>(T(0)),
         make_state<SD, T>({0, 0}), make_state<SD, T>({0, 0}), T(0), T(0), h);
     REQUIRE(solver.advance_until(t_end));
     return max_error<SD>(current_state(solver), Oscillator::at<SD>(t_end)).value;
@@ -80,7 +80,7 @@ template<typename Stepper, typename T>
 Magnitude adaptive_error(double tol){
     using SD = StaticSize<2>;
     const auto tols = uniform_tolerances<SD, T>(Oscillator::at<SD>(T(0)), T(tol));
-    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), Oscillator::at<SD>(T(0)), tols.rtol, tols.atol);
+    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, as_system<SD, T>(Oscillator{}, Oscillator::at<SD>(T(0))), T(0), Oscillator::at<SD>(T(0)), tols.rtol, tols.atol);
     Magnitude err{0};
     REQUIRE(solver.advance_until(T(5), [&err](const T& t, const auto& q, const T*){
         err = worst(max_error<SD>(q, Oscillator::at<SD>(t)), err);
@@ -123,7 +123,7 @@ void check_full_precision_step(){
 
     // The tolerance is loose enough for the first step to be accepted at size h
     const auto loose = uniform_tolerances<SD, T>(Oscillator::at<SD>(T(0)), T(1));
-    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, Oscillator{}, T(0), Oscillator::at<SD>(T(0)), loose.rtol, loose.atol, T(0), T(0), h);
+    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, as_system<SD, T>(Oscillator{}, Oscillator::at<SD>(T(0))), T(0), Oscillator::at<SD>(T(0)), loose.rtol, loose.atol, T(0), T(0), h);
     REQUIRE(solver.advance());
     REQUIRE(solver.t() == h);
 
@@ -155,12 +155,12 @@ struct StiffDecayWithJac : PlainStiffDecay<T, SD> {
     void Jac(jacmat_t<T, SD>& J, const T& /*t*/, const state_t<T, SD>& /*q*/) const { J(0, 0) = StiffDecay::lambda; }
 };
 
-template<typename OdeType, typename T>
-void check_bdf_on_stiff_problem(ode::JacPolicy expected_policy, size_t max_steps){
+template<typename Problem, typename T>
+void check_bdf_on_stiff_problem(size_t max_steps){
     using SD = StaticSize<1>;
-    const auto tols = uniform_tolerances<SD, T>(make_state<SD, T>({1}), T(1e-6));
-    auto bdf = ode::getSolver<SD, SolverPolicy::Static>(tags::BDF{}, OdeType{}, T(0), make_state<SD, T>({1}), tols.rtol, tols.atol);
-    CHECK(decltype(bdf)::JP == expected_policy);
+    const auto q0 = make_state<SD, T>({1});
+    const auto tols = uniform_tolerances<SD, T>(q0, T(1e-6));
+    auto bdf = ode::getSolver<SD, SolverPolicy::Static>(tags::BDF{}, as_system<SD, T>(Problem{}, q0), T(0), q0, tols.rtol, tols.atol);
 
     REQUIRE(bdf.advance_until(T(10)));
     const T exact = cos(T(10));
@@ -174,19 +174,22 @@ TEMPLATE_TEST_CASE("BDF solves a stiff problem in far fewer steps than an explic
     const auto tols = uniform_tolerances<SD, T>(make_state<SD, T>({1}), T(1e-6));
 
     // Stability alone holds RK45 to |h| < 3.3/|lambda| there, whatever the tolerance
-    auto rk45 = ode::getSolver<SD, SolverPolicy::Static>(tags::RK45{}, StiffDecay{}, T(0), make_state<SD, T>({1}), tols.rtol, tols.atol);
+    auto rk45 = ode::getSolver<SD, SolverPolicy::Static>(tags::RK45{}, as_system<SD, T>(StiffDecay{}, make_state<SD, T>({1})), T(0), make_state<SD, T>({1}), tols.rtol, tols.atol);
     REQUIRE(rk45.advance_until(T(10)));
     const size_t explicit_steps = rk45.step_count();
     CHECK(explicit_steps > 3000);
 
     SECTION("with an autodiff Jacobian"){
-        check_bdf_on_stiff_problem<StiffDecay, T>(ode::JacPolicy::Autodiff, explicit_steps / 10);
+        STATIC_REQUIRE(has_autodiff_jac<system_t<SD, T, StiffDecay>>);
+        check_bdf_on_stiff_problem<StiffDecay, T>(explicit_steps / 10);
     }
     SECTION("with an exact Jacobian"){
-        check_bdf_on_stiff_problem<StiffDecayWithJac<T, SD>, T>(ode::JacPolicy::Exact, explicit_steps / 10);
+        STATIC_REQUIRE(has_user_jac<system_t<SD, T, StiffDecayWithJac<T, SD>>>);
+        check_bdf_on_stiff_problem<StiffDecayWithJac<T, SD>, T>(explicit_steps / 10);
     }
     SECTION("with a finite-difference Jacobian"){
-        check_bdf_on_stiff_problem<PlainStiffDecay<T, SD>, T>(ode::JacPolicy::Approx, explicit_steps / 10);
+        STATIC_REQUIRE(has_findiff_jac<system_t<SD, T, PlainStiffDecay<T, SD>>>);
+        check_bdf_on_stiff_problem<PlainStiffDecay<T, SD>, T>(explicit_steps / 10);
     }
 }
 
@@ -205,7 +208,7 @@ TEMPLATE_TEST_CASE("Every stepper reports its name and its nature", "[steppers]"
         }
     });
 
-    using Ode = PlainOscillator<T, SD>;
+    using Ode = decltype(as_system<SD, T>(PlainOscillator<T, SD>{}, q0));
     STATIC_REQUIRE(ode::BDF<T, SD, Ode, SolverPolicy::Static>::IS_IMPLICIT);
     STATIC_REQUIRE_FALSE(ode::RK45<T, SD, Ode, SolverPolicy::Static>::IS_IMPLICIT);
     STATIC_REQUIRE(ode::Euler<T, SD, Ode, SolverPolicy::Static>::ERR_EST_ORDER == 1);
@@ -220,12 +223,12 @@ TEMPLATE_TEST_CASE("Every stepper reports its name and its nature", "[steppers]"
 TEMPLATE_TEST_CASE("Euler can be built from its step alone", "[steppers][euler]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     using SD = StaticSize<2>;
-    using Euler = ode::Euler<T, SD, Oscillator, SolverPolicy::Static>;
     const auto q0 = Oscillator::at<SD>(T(0));
+    using Euler = ode::Euler<T, SD, decltype(as_system<SD, T>(Oscillator{}, q0)), SolverPolicy::Static>;
     const T h = T(1e-3);
 
-    Euler short_form(Oscillator{}, T(0), q0, h);
-    Euler full_form(Oscillator{}, T(0), q0, make_state<SD, T>({1, 1}), make_state<SD, T>({1, 1}), T(0), T(0), h);
+    Euler short_form(as_system<SD, T>(Oscillator{}, q0), T(0), q0, h);
+    Euler full_form(as_system<SD, T>(Oscillator{}, q0), T(0), q0, make_state<SD, T>({1, 1}), make_state<SD, T>({1, 1}), T(0), T(0), h);
     CHECK(short_form.stepsize() == h);
 
     REQUIRE(short_form.advance_until(T(1)));

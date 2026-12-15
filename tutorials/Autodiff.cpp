@@ -1,5 +1,7 @@
-#include <odecraft/odecraft.hpp>
+#include <chrono>
 #include <iostream>
+
+#include <odecraft/odecraft.hpp>
 
 
 using namespace ode;
@@ -9,54 +11,41 @@ using State = std::array<double, 3>;
 using RhsState = rhs_t<double, SD>; // the type of dy/dt, here the same as State
 using JacMat = jacmat_t<double, SD>;
 
-struct LorenzSimple{
+constexpr double sigma = 10.0, rho = 28.0, beta = 8.0/3.0;
 
-    // Simple Rhs, using the plainest signature available for the solvers
-    static void Rhs(RhsState& dy_dt, double /*t*/, const State& q) {
-        //3D lorenz system, args = {sigma, rho, beta}
-        const double sigma = 10.0;
-        const double rho = 28.0;
-        const double beta = 8.0/3.0;
+// The plainest Rhs: it takes doubles only, so the Jacobian is by finite differences
+struct LorenzSimple{
+    void operator()(RhsState& dy_dt, double /*t*/, const State& q) const {
         dy_dt[0] = sigma*(q[1] - q[0]);
         dy_dt[1] = q[0]*(rho - q[2]) - q[1];
         dy_dt[2] = q[0]*q[1] - beta*q[2];
     }
-
 };
 
-
-struct LorenzJacobian : public LorenzSimple {
-
-
-    // Providing both the Rhs (from inheritance) and the Jacobian for the Lorenz system
-    static void Jac(JacMat& J, double /*t*/, const State& q) {
-        constexpr double sigma = 10.0, rho = 28.0, beta = 8.0/3.0;
-        // J(i, j) = df_i/dq_j, written column by column: J is column-major
+// The exact Jacobian, J(i, j) = df_i/dq_j, for a StiffOdeSystem
+struct LorenzJacobian{
+    void operator()(JacMat& J, double /*t*/, const State& q) const {
+        // written column by column: J is column-major
         J(0, 0) = -sigma;  J(1, 0) = rho - q[2];  J(2, 0) = q[1];   // d/dx
         J(0, 1) = sigma;   J(1, 1) = -1.0;        J(2, 1) = q[0];   // d/dy
         J(0, 2) = 0.0;     J(1, 2) = -q[0];       J(2, 2) = -beta;  // d/dz
     }
-
 };
 
+// A generic Rhs, with auto parameters, can be called on dual numbers: a GenericOdeSystem
+// differentiates it exactly, which is significantly faster for BDF than finite differences
 struct LorenzAutodiff{
-
-    // This generic Rhs function supports automatic differentiation via dual numbers if needed
-    // Significantly speeds up the BDF solver when compared to using finite-difference approximation for the Jacobian
-    static void Rhs(auto& dy_dt, const auto& /*t*/, const auto& q) {
-        //3D lorenz system, args = {sigma, rho, beta}
-        const double sigma = 10.0;
-        const double rho = 28.0;
-        const double beta = 8.0/3.0;
+    void operator()(auto& dy_dt, const auto& /*t*/, const auto& q) const {
         dy_dt[0] = sigma*(q[1] - q[0]);
         dy_dt[1] = q[0]*(rho - q[2]) - q[1];
         dy_dt[2] = q[0]*q[1] - beta*q[2];
     }
-
 };
 
-template<typename OdeType>
-void test_solver(const char* label) {
+
+// The variational solver of a Lorenz system, and the Lyapunov exponent it computes
+template<typename OdeSys>
+void test_solver(OdeSys ode, const char* label) {
 
     using T = double;
 
@@ -71,10 +60,10 @@ void test_solver(const char* label) {
 
     auto solver = chaos::getVariationalSolver<ode::SolverPolicy::Static, SD>(
         tags::BDF{},
-        OdeType{},
+        std::move(ode),
         T{0.0}, // the scalar type is deduced from the times
         q0,
-        T{0.1},
+        T{0.1}, // the renormalization period
         var_rtol,
         var_atol,
         0.0,
@@ -86,7 +75,7 @@ void test_solver(const char* label) {
 
     std::cout << "\n------- Running test for case: " << "\033[1m" << label << "\033[0m" << "-------" << std::endl;
     auto t_start = std::chrono::high_resolution_clock::now();
-    solver.advance_until(100);
+    solver.advance_until(5000);
     auto t_end = std::chrono::high_resolution_clock::now();
     std::cout << "Expected Lyapunov exponent: ~0.905\n";
     std::cout << "Computed Lyapunov exponent: " << solver.lyapunov_exponent() << "\n";
@@ -96,19 +85,17 @@ void test_solver(const char* label) {
 }
 
 
-
-
-
-
-
 int main(){
+
+    // The typical size of each coordinate, which sets the steps of any finite differences
+    const State scale = {10.0, 10.0, 10.0};
 
     std::cout << "\n---------- Testing VariationalSolver ------------------\n" << std::endl;
 
     std::cout << " (This might take too long if compiled in debug mode)" << std::endl;
-    test_solver<LorenzSimple>("Finite differences for Jacobian");
-    test_solver<LorenzJacobian>("Exact Jacobian");
-    test_solver<LorenzAutodiff>("Automatic differentiation for Jacobian");
+    test_solver(define_ode_system<double, SD>(LorenzSimple{}, scale), "Finite differences for Jacobian");
+    test_solver(define_stiff_ode_system<double, SD>(LorenzSimple{}, LorenzJacobian{}, scale), "Exact Jacobian");
+    test_solver(define_generic_ode_system<double, SD>(LorenzAutodiff{}, scale), "Automatic differentiation for Jacobian");
 
 }
 

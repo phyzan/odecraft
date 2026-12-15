@@ -23,7 +23,7 @@
  * so the set of steppers is open: one of your own is selectable like the built-in ones once its
  * tag is declared, and it can be put in a Catalog next to them.
  *
- * STEPPER must be a class template STEPPER<T, SD, OdeType, SolverPolicy SP, typename Derived> built
+ * STEPPER must be a class template STEPPER<T, SD, OdeSys, SolverPolicy SP, typename Derived> built
  * on the solver bases, and NAME is the name its solvers report through method(). The stepper need
  * not be in `ode`, but its tag always is, in ode::tags: use this at global scope, after the stepper,
  * which it names in full, e.g. ODECRAFT_DECLARE_STEPPER(Midpoint, mylib::Midpoint). Since all tags
@@ -37,8 +37,8 @@ namespace ode::tags {                                                           
 using NAME = ::ode::detail::StepperTag<STEPPER, #NAME>;                                                     \
 }                                                                                                           \
 namespace ode::detail {                                                                                     \
-template<typename T, typename SD, typename OdeType, ::ode::SolverPolicy SP, typename Derived>              \
-::ode::tags::NAME stepper_tag(const STEPPER<T, SD, OdeType, SP, Derived>*, ::ode::detail::adl_tag);        \
+template<typename T, typename SD, typename OdeSys, ::ode::SolverPolicy SP, typename Derived>              \
+::ode::tags::NAME stepper_tag(const STEPPER<T, SD, OdeSys, SP, Derived>*, ::ode::detail::adl_tag);        \
 }
 
 namespace ode {
@@ -115,8 +115,8 @@ template<template<typename, typename, typename, SolverPolicy, typename> typename
 struct StepperTag{
     static constexpr std::string_view name = Name;
 
-    template<typename T, typename SD, typename OdeType, SolverPolicy SP, typename Derived = void>
-    using type = Stepper<T, SD, OdeType, SP, Derived>;
+    template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
+    using type = Stepper<T, SD, OdeSys, SP, Derived>;
 };
 
 
@@ -141,9 +141,9 @@ class Catalog {
     template<typename /*Stepper*/>
     struct tag {};
 
-    template<typename S, UtilPolicy UP, typename SD, typename OdeType, typename T, typename... Args>
-    static BoxedSolver<T, SD, UP> construct(OdeType rhs, T t0, Args&&... args) {
-        static_assert(std::constructible_from<S, OdeType, T, Args...>, "Stepper not constructible from these arguments");
+    template<typename S, UtilPolicy UP, typename SD, typename OdeSys, typename T, typename... Args>
+    static BoxedSolver<T, SD, UP> construct(OdeSys rhs, T t0, Args&&... args) {
+        static_assert(std::constructible_from<S, OdeSys, T, Args...>, "Stepper not constructible from these arguments");
         return std::make_unique<S>(std::move(rhs), std::move(t0), std::forward<Args>(args)...);
     }
 
@@ -187,11 +187,11 @@ public:
     template<typename S>
     static constexpr Id id = Id(index_of<S>());
 
-    // Runtime choice: builds the stepper with id `which`, instantiated for <T, SD, OdeType, SP>.
-    template<UtilPolicy UP, typename SD, typename T, typename OdeType, typename... Args>
-    static BoxedSolver<T, SD, UP> make(Id which, OdeType ode, T t0, Args&&... args) {
+    // Runtime choice: builds the stepper with id `which`, instantiated for <T, SD, OdeSys, SP>.
+    template<UtilPolicy UP, typename SD, typename T, typename OdeSys, typename... Args>
+    static BoxedSolver<T, SD, UP> make(Id which, OdeSys ode, T t0, Args&&... args) {
         constexpr SolverPolicy SP = UP == UtilPolicy::RichVirtual ? SolverPolicy::RichVirtual : SolverPolicy::Virtual;
-        static constexpr std::array table{&construct<typename Stepper::template type<T, SD, OdeType, SP>, UP, SD, OdeType, T, Args...>...};
+        static constexpr std::array table{&construct<typename Stepper::template type<T, SD, OdeSys, SP>, UP, SD, OdeSys, T, Args...>...};
         return table[which.index()](std::move(ode), std::move(t0), std::forward<Args>(args)...);
     }
 
@@ -221,26 +221,26 @@ public:
 };
 
 
-template<typename SD, SolverPolicy SP, typename Stepper, typename T, typename OdeType>
-inline auto getSolver(Stepper /*stepper*/, OdeType ode, T t0, state_t<T, SD> q0, real_state_t<T, SD> rtol, real_rhs_t<T, SD> atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, state_t<T, SD>> events = {}){
-    return typename Stepper::template type<T, SD, OdeType, SP>(std::move(ode), std::move(t0), std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir, std::move(events));
+template<typename SD, SolverPolicy SP, typename Stepper, typename T, typename OdeSys>
+inline auto getSolver(Stepper /*stepper*/, OdeSys ode, T t0, state_t<T, SD> q0, real_state_t<T, SD> rtol, real_state_t<T, SD> atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, state_t<T, SD>> events = {}){
+    return typename Stepper::template type<T, SD, OdeSys, SP>(std::move(ode), std::move(t0), std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir, std::move(events));
 }
 
 
-template<UtilPolicy UP, typename SD, typename Stepper, typename T, typename OdeType, typename... Args>
-inline BoxedSolver<T, SD, UP> make_solver(Stepper /*stepper*/, OdeType ode, T t0, state_t<T, SD> q0, Args&&... args){
+template<UtilPolicy UP, typename SD, typename Stepper, typename T, typename OdeSys, typename... Args>
+inline BoxedSolver<T, SD, UP> make_solver(Stepper /*stepper*/, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args){
     constexpr SolverPolicy SP = UP == UtilPolicy::RichVirtual ? SolverPolicy::RichVirtual : SolverPolicy::Virtual;
-    using Solver = typename Stepper::template type<T, SD, OdeType, SP>;
+    using Solver = typename Stepper::template type<T, SD, OdeSys, SP>;
     return pbox::make_box<Solver>(std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
 }
 
-template<typename SD, typename Stepper, typename T, typename OdeType, typename... Args>
-inline BoxedSolver<T, SD, UtilPolicy::Virtual> make_vsolver(Stepper /*method*/, OdeType ode, T t0, state_t<T, SD> q0, Args&&... args){
+template<typename SD, typename Stepper, typename T, typename OdeSys, typename... Args>
+inline BoxedSolver<T, SD, UtilPolicy::Virtual> make_vsolver(Stepper /*method*/, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args){
     return make_solver<UtilPolicy::Virtual, SD>(Stepper{}, std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
 }
 
-template<typename SD, typename Stepper, typename T, typename OdeType, typename... Args>
-inline BoxedSolver<T, SD, UtilPolicy::RichVirtual> make_rich_vsolver(Stepper /*stepper*/, OdeType ode, T t0, state_t<T, SD> q0, Args&&... args){
+template<typename SD, typename Stepper, typename T, typename OdeSys, typename... Args>
+inline BoxedSolver<T, SD, UtilPolicy::RichVirtual> make_rich_vsolver(Stepper /*stepper*/, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args){
     return make_solver<UtilPolicy::RichVirtual, SD>(Stepper{}, std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
 }
 
