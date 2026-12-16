@@ -16,6 +16,7 @@
 #include "Interpolation/Univariate/StateInterp_impl.hpp" // IWYU pragma: keep
 #include "Interpolation/MultiDim/VectorFields/VectorFields_impl.hpp" // IWYU pragma: keep
 #include "OdeSystem/Factory.hpp" // IWYU pragma: keep
+#include "VectorFields/VectorFields.hpp" // IWYU pragma: keep
 #include "Steppers/Steppers_impl.hpp" // IWYU pragma: keep
 #include "Chaos/VariationalSolvers_impl.hpp" // IWYU pragma: keep
 #include "Contracts/DenseDescriptor.hpp" // IWYU pragma: keep
