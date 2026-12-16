@@ -3,9 +3,6 @@
 /**
  * @file Steppers/RK4/CraftedRK4.hpp
  * @brief Classic fixed-step RK4. Compiled by src/RK4.cpp.
- *
- * RK4's constructor is a member template (it forwards a trailing pack to its base), so its
- * definition has to travel with the declarations for the class to be constructible here.
  */
 
 #include <odecraft/Core/CraftedBase.hpp>
@@ -17,7 +14,7 @@ namespace ode::crafted{
 
 /// @brief Fourth-order fixed-step stepper.
 template<typename T>
-using RK4 = ::ode::RK4<T, SD, ode_t<T>, ::ode::SolverPolicy::RichVirtual>;
+using RK4 = ::ode::DynamicEventStepper<::ode::tags::RK4, T, SD, ode_t<T>>;
 
 } // namespace ode::crafted
 

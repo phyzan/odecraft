@@ -18,8 +18,7 @@
 
 namespace ode::crafted{
 
-using ::ode::EventOptions,
-      ::ode::EventPolicy;
+using ::ode::EventOptions;
 
 // S is the state the event acts on: State<T>, or VarState<T> around a variational solver.
 
@@ -43,11 +42,11 @@ using MaskedState = ::ode::MaskedState<T, S>;
 
 /// @brief Zero-crossing event, as compiled into the library.
 template<typename T, typename S = State<T>>
-using PreciseEvent = ::ode::PreciseEvent<T, S, objfun_t<T, S>, maskfunc_t<T, S>, EventPolicy::Virtual>;
+using PreciseEvent = ::ode::PreciseEvent<T, S, objfun_t<T, S>, maskfunc_t<T, S>>;
 
 /// @brief Fixed-interval event, as compiled into the library.
 template<typename T, typename S = State<T>>
-using PeriodicEvent = ::ode::PeriodicEvent<T, S, maskfunc_t<T, S>, EventPolicy::Virtual>;
+using PeriodicEvent = ::ode::PeriodicEvent<T, S, maskfunc_t<T, S>>;
 
 
 /// @brief Collect events into an EventList, taking ownership of them.
@@ -127,8 +126,8 @@ namespace ode{
 
 
 #define ODECRAFT_EXTERN_EVENTS_OF(T, S)                                                                 \
-    extern template class PreciseEvent<T, S, objfun_t<T, S>, maskfunc_t<T, S>, EventPolicy::Virtual>;\
-    extern template class PeriodicEvent<T, S, maskfunc_t<T, S>, EventPolicy::Virtual>;               \
+    extern template class PreciseEvent<T, S, objfun_t<T, S>, maskfunc_t<T, S>>;                         \
+    extern template class PeriodicEvent<T, S, maskfunc_t<T, S>>;                                        \
     extern template class EventCollection<T, S>;
 
 #define ODECRAFT_EXTERN_EVENTS(T)                                       \

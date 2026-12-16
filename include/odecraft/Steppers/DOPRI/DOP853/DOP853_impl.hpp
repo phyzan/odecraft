@@ -481,9 +481,9 @@ XDIFF_FORCEINLINE T dop853_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T>
 // DOP853
 // ============================================================================
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-DOP853<T, SD, OdeSys, SP, Derived>::DOP853(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
-    : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), min_step, max_step, stepsize, direction, std::move(events)),
+template<typename T, typename SD, typename OdeSys, typename Derived>
+DOP853<T, SD, OdeSys, Derived>::DOP853(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int direction)
+    : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), min_step, max_step, stepsize, direction),
       ystage_scratch_(q0) {
     // the stages and the dense-output coefficients take the shape of the rhs at q0
     K_.fill(rhs_like<T, SD>(q0));
@@ -491,21 +491,21 @@ DOP853<T, SD, OdeSys, SP, Derived>::DOP853(OdeSys ode, T t0, State q0, RealState
     this->rhs(K_[N_STAGES], t0, q0);
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void DOP853<T, SD, OdeSys, SP, Derived>::Reset(){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void DOP853<T, SD, OdeSys, Derived>::Reset(){
     Base::Reset();
     this->rhs(K_[N_STAGES], this->t_new(), this->vector_new());
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void DOP853<T, SD, OdeSys, SP, Derived>::ReAdjust(const State& new_vector){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void DOP853<T, SD, OdeSys, Derived>::ReAdjust(const State& new_vector){
     Base::ReAdjust(new_vector);
     // the first stage of the next step (FSAL)
     this->rhs(K_[N_STAGES], this->t(), new_vector);
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void DOP853<T, SD, OdeSys, SP, Derived>::cache_coef_matrix() const{
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void DOP853<T, SD, OdeSys, Derived>::cache_coef_matrix() const{
     using S = value_t<T, SD>;
     if (coef_mat_is_cached_){
         return;
@@ -543,8 +543,8 @@ void DOP853<T, SD, OdeSys, SP, Derived>::cache_coef_matrix() const{
     coef_mat_is_cached_ = true;
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-T DOP853<T, SD, OdeSys, SP, Derived>::step_impl(T& t_new, State& q_new, const T& t, const T& h, const State& q){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+T DOP853<T, SD, OdeSys, Derived>::step_impl(T& t_new, State& q_new, const T& t, const T& h, const State& q){
     decltype(auto) r = ystage_scratch_.get(); // the stage input, a state
     h_last_ = h; // remembered for the dense-output coefficients
     return detail::dop853_step_impl<T, SD>(
@@ -564,8 +564,8 @@ T DOP853<T, SD, OdeSys, SP, Derived>::step_impl(T& t_new, State& q_new, const T&
     );
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-StepResult DOP853<T, SD, OdeSys, SP, Derived>::adapt_impl(T& t_new, T& habs_new, State& q_new, const T& t, const T& habs, const State& q){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+StepResult DOP853<T, SD, OdeSys, Derived>::adapt_impl(T& t_new, T& habs_new, State& q_new, const T& t, const T& habs, const State& q){
     coef_mat_is_cached_ = false; // K_ is about to change
     // FSAL: the previous step's last stage becomes this step's first
     copy_state<typename SD::rhs_dtor>(K_[0], K_[N_STAGES]);
@@ -587,8 +587,8 @@ StepResult DOP853<T, SD, OdeSys, SP, Derived>::adapt_impl(T& t_new, T& habs_new,
     );
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-auto DOP853<T, SD, OdeSys, SP, Derived>::local_interp_impl() const{
+template<typename T, typename SD, typename OdeSys, typename Derived>
+auto DOP853<T, SD, OdeSys, Derived>::local_interp_impl() const{
     this->cache_coef_matrix();
     return make_light_functor([](State& out, const T& t, const auto& t1, const auto& t2, const auto& y1, const auto& cm){
         return detail::coef_mat_interp_dop853<T, SD>(out, t, t1, t2, y1, cm);

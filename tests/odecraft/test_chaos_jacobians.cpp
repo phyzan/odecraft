@@ -10,7 +10,6 @@
 namespace odetest {
 namespace {
 
-using ode::SolverPolicy;
 using ode::contracts::VarSD;
 
 /// @brief The nonlinear system as an ode system of its own, with its exact Jacobian, and J*v from it:
@@ -46,7 +45,7 @@ template<typename SD, typename T, typename Problem>
 auto variational_solver_of(Problem problem, double scale = default_scale, double atol = 1e-8){
     const auto q = sample_point<SD, T>();
     const auto tol = uniform_tolerances<VarSD<SD>, T>(q, T(1e-8), T(atol));
-    return ode::chaos::getVariationalSolver<SolverPolicy::Static, SD>(tags::RK45{}, as_system<SD, T>(std::move(problem), q.main, T(scale)),
+    return ode::chaos::getVariationalSolver<tags::RK45, T, SD>(as_system<SD, T>(std::move(problem), q.main, T(scale)),
         sample_time<T>(), q, T(1), tol.rtol, tol.atol);
 }
 
@@ -194,7 +193,7 @@ TEMPLATE_TEST_CASE("The main system of a variational solver is reached on its ow
 
     // and through the virtual interface of a chaotic solver
     const auto tol = uniform_tolerances<VarSD<SD>, T>(q, T(1e-8));
-    auto boxed = ode::chaos::make_variational_solver<ode::UtilPolicy::Virtual, SD>(tags::RK45{}, as_system<SD, T>(NonlinearWithJac<T, SD>{}, q.main),
+    auto boxed = ode::chaos::make_variational_solver<tags::RK45, T, SD>(as_system<SD, T>(NonlinearWithJac<T, SD>{}, q.main),
         sample_time<T>(), q, T(1), tol.rtol, tol.atol);
     auto J = make_jacmat<SD, T>(q.main);
     boxed->get_jac_main(J, sample_time<T>(), q.main);

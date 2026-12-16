@@ -1,68 +1,64 @@
 #pragma once
 
 /**
- * @file RichBase.hpp
- * @brief Extended ODE solver class with event detection and dense output interpolation.
+ * @file DynamicEventStepper.hpp
+ * @brief Events chosen at runtime, as a layer on top of any stepper.
  *
- * This file defines the RichSolver template class, which extends BaseSolver with
- * additional functionality for event detection and continuous interpolation.
- * RichSolver maintains a linked chain of interpolators that enables dense output
- * across integration steps, and supports event-driven integration where the solver
- * can detect and respond to user-defined events during integration.
- *
- * Key features beyond BaseSolver:
- * - Event detection with configurable triggering conditions
- * - Continuous dense output interpolation across multiple steps
- * - Automatic handling of state discontinuities at events
+ * DynamicEventStepper derives from a stepper and adds the events: a list of Event objects, detected
+ * inside the steps of that stepper. Objective functions known at compile time have a layer of their
+ * own, StaticEventStepper.
  */
 
 #include <ostream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include <odecraft/Core/BaseSolver/BaseSolver.hpp>
-
-
-// Befriends the solver bases, which call the protected overrides of the class it is used in.
-// Qualified, so that it works in any namespace: an unqualified friend class template would
-// declare a new template in the enclosing namespace instead (e.g. ode::chaos::BaseSolver).
-// It is defined here, after both bases, because a qualified friend must name a declared template.
-#define ODECRAFT_DERIVED_STEPPER \
-    template<typename, typename, typename, typename, ::ode::SolverPolicy> friend class ::ode::BaseSolver; \
-    template<typename, typename, typename, typename, ::ode::SolverPolicy> friend class ::ode::RichSolver
+#include <odecraft/Events/Events.hpp>
 
 
 namespace ode{
 
 /**
- * @brief Extended ODE solver with event detection and dense output capabilities.
+ * @brief The stepper with the tag Stepper, with events.
  *
- * RichSolver extends BaseSolver to provide event-driven integration and continuous
- * dense output interpolation. It maintains an internal collection of events that
- * are monitored during integration, and builds a chain of interpolators that
- * enables querying the solution at any time within the integration history.
+ * After each step, the events that trigger inside it are located through its interpolant. The solver
+ * then stops at each of them, in the order it meets them, before it takes the next step: advance()
+ * moves it to the next event, or to the end of the step if there is none left. While it is at an
+ * event, at_event() is true and current_event() tells which one it is.
  *
- * The solver automatically handles state discontinuities that may occur at events,
- * and provides facilities for advancing to the next event or querying which events
- * are currently active.
+ * An event with a mask changes the state it triggers at. The integration continues from the new
+ * state, so what was left of the step is dropped.
  *
- * @tparam Derived The derived solver class (CRTP pattern).
+ * Without events it integrates exactly as the stepper alone does.
+ *
+ * @tparam Stepper The tag of the stepper, e.g. tags::RK45.
  * @tparam T       Scalar type for computations (e.g., double, float).
- * @tparam N       System size at compile time. Use 0 for runtime-sized systems.
- * @tparam SP      Solver policy (must be RichStatic or RichVirtual for this class).
+ * @tparam SD      The System Descriptor
  * @tparam OdeSys  The ODE system, an ode::OdeSystem (see define_ode_system and the other factories).
- *
- * @note This class uses static polymorphism (CRTP).
- *       The solver policy must be RichStatic or RichVirtual for this class to be used.
+ * @tparam Derived The class deriving from this one (CRTP pattern), or void if there is none.
  */
-template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
-class RichSolver : public BaseSolver<Derived, T, SD, OdeSys, SP>{
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename Derived = void>
+class DynamicEventStepper : public Stepper::template type<T, SD, OdeSys, GetDerived<DynamicEventStepper<Stepper, T, SD, OdeSys, Derived>, Derived>>{
 
-    friend class BaseSolver<Derived, T, SD, OdeSys, SP>;
+    ODECRAFT_DERIVED_STEPPER;
 
-    using Base = BaseSolver<Derived, T, SD, OdeSys, SP>;
+    using Base = typename Stepper::template type<T, SD, OdeSys, GetDerived<DynamicEventStepper<Stepper, T, SD, OdeSys, Derived>, Derived>>;
 
 public:
     using State = state_t<T, SD>;
-    using RealState = real_state_t<T, SD>;
+
+    /// @param events The events to detect. The other arguments are those of the stepper.
+    template<typename... Args>
+    DynamicEventStepper(EventList<T, State> events, OdeSys ode, T t0, State q0, Args&&... args) :
+        Base(std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...), evt_col(std::move(events)) {
+        evt_col.setup(this->t_ics(), this->vector_ics(), this->direction());
+    }
+
+    DEFAULT_RULE_OF_FOUR(DynamicEventStepper)
+
     // ACCESSORS
     /**
      * @brief Get a reference to the event collection.
@@ -112,7 +108,7 @@ public:
     // MODIFIERS
     /// @brief Resets the solver to its initial state, clearing any event detections.
     void                        Reset();
-    
+
     /**
      * @brief Advance the solver until an event is detected.
      *
@@ -133,33 +129,7 @@ public:
     /// @brief Check if the solver is currently at a canon event.
     bool                        at_canon_event() const;
 
-    // VIRTUAL INTERFACE ALIASES (inline overrides to avoid virtual calls)
-    // Accessors
-    const EventCollection<T, State>&   get_event_col() const { return event_col(); }
-    int                         get_event_idx(const std::string& name) const { return event_idx(name); }
-    bool                        get_at_event(int event_idx = -1) const { return at_event(event_idx); }
-    EventState<T, State>        get_current_event() const { return current_event(); }
-    bool                        get_at_canon_event() const { return at_canon_event(); }
-    // Modifiers
-    bool                        do_advance_to_event(const std::vector<size_t>& event_idx = {}) { return advance_to_event(event_idx); }
-    bool                        do_advance_to_event(const T& tmax, const std::vector<size_t>& event_idx = {}) { return advance_to_event(tmax, event_idx); }
-    bool                        do_advance_to_event(const std::vector<std::string>& event_names) { return advance_to_event(event_names); }
-    bool                        do_advance_to_event(const T& tmax, const std::vector<std::string>& event_names) { return advance_to_event(tmax, event_names); }
-
-    RichSolver() = delete;
-
 protected:
-
-    /**
-     * @brief Protected constructor for derived classes.
-     * @param events Vector of event pointers to monitor during integration.
-     * @see SOLVER_CONSTRUCTOR macro for other parameter details.
-     */
-    RichSolver(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> evs = {});
-
-    DEFAULT_RULE_OF_FOUR(RichSolver)
-
-    ~RichSolver() = default;
 
     /// @brief Advance implementation with event detection.
     template<typename... Args>
@@ -167,7 +137,7 @@ protected:
 
     /// @brief Re-adjustment hook for state changes at events.
     void ReAdjust(const State& new_state);
-    
+
     //================= STATIC OVERRIDES ======================
 
     bool    RequestTimeFloor(T& out);
@@ -189,11 +159,20 @@ private:
 };
 
 
-namespace detail{
+/**
+ * @brief The tag of the stepper with the tag Stepper, with events: a DynamicEventStepper.
+ *
+ * It is for the classes that are built on a stepper given by its tag, to give them events, e.g.
+ * VariationalSolver<EventTag<tags::RK45>, ...>. To make such a stepper itself, see getEventStepper
+ * and make_event_stepper.
+ */
+template<typename Stepper>
+struct EventTag{
+    /// @brief That of the stepper, as in method(): events do not change the method.
+    static constexpr std::string_view name = Stepper::name;
 
-template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
-using BaseDispatcher = std::conditional_t<(SP == SolverPolicy::RichStatic || SP == SolverPolicy::RichVirtual), RichSolver<Derived, T, SD, OdeSys, SP>, BaseSolver<Derived, T, SD, OdeSys, SP>>;
-
-} // namespace ode::detail
+    template<typename T, typename SD, typename OdeSys, typename Derived = void>
+    using type = DynamicEventStepper<Stepper, T, SD, OdeSys, Derived>;
+};
 
 } // namespace ode

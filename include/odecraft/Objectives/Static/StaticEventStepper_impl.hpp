@@ -4,33 +4,33 @@
 
 namespace ode{
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename... ObjFun>
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun>
 template<typename... Args>
-StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::StaticEventStepper(std::tuple<ObjFunData<T, ObjFun>...> funcs, OdeSys ode, T t0, State q0, Args&&... args) : Base(std::move(ode), std::move(t0), q0, std::forward<Args>(args)...), yevent_scratch(q0), obj(std::move(funcs)){
+StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>::StaticEventStepper(std::tuple<ObjFunData<T, ObjFun>...> funcs, OdeSys ode, T t0, State q0, Args&&... args) : Base(std::move(ode), std::move(t0), q0, std::forward<Args>(args)...), yevent_scratch(q0), obj(std::move(funcs)){
     this->cache_current_signs();
 }
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename... ObjFun>
-void StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::Reset(){
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun>
+void StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>::Reset(){
     Base::Reset();
     cache_current_signs();
     detected.fill(false);
     current_idx = -1;
 }
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename... ObjFun>
-bool StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::is_at_objective() const {
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun>
+bool StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>::is_at_objective() const {
     return current_idx != -1;
 }
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename... ObjFun>
-int StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::current_objective() const {
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun>
+int StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>::current_objective() const {
     return current_idx;
 }
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename... ObjFun>
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun>
 template<typename... Args>
-bool StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::PerformStep(Args&&... args){
+bool StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>::PerformStep(Args&&... args){
     T nearest_floor;
     size_t idx;
     current_idx = -1;
@@ -68,16 +68,16 @@ bool StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::PerformStep(Args
     }
 }
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename... ObjFun>
-void StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::ReAdjust(const State& new_vector){
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun>
+void StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>::ReAdjust(const State& new_vector){
     Base::ReAdjust(new_vector);
     cache_current_signs();
     detected.fill(false);
     current_idx = -1;
 }
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename... ObjFun>
-bool StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::RequestTimeFloor(T& out){
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun>
+bool StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>::RequestTimeFloor(T& out){
     bool base_floor = Base::RequestTimeFloor(out);
     const int d = this->direction();
     T my_floor = this->t_new();
@@ -132,8 +132,8 @@ bool StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::RequestTimeFloor
     return true;
 }
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename... ObjFun>
-bool StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::get_nearest_floor(T& out, size_t& idx) const{
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun>
+bool StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>::get_nearest_floor(T& out, size_t& idx) const{
     bool found = false;
     NDSPAN_FOR_LOOP(I, NOBJ,
         if (detected[I]){
@@ -150,26 +150,25 @@ bool StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::get_nearest_floo
     return found;
 }
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename... ObjFun>
-void StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>::cache_current_signs(){
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun>
+void StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>::cache_current_signs(){
     NDSPAN_FOR_LOOP(I, NOBJ,
         cached_sign[I] = sgn(std::get<I>(obj).func(this->t(), this->vector_new()));
     );
 }
 
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename ObjFun>
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename ObjFun>
 template<typename... Args>
-SingleStaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun>::SingleStaticEventStepper(ObjFunData<T, ObjFun> data, OdeSys ode, Args&&... args) : Base(std::tuple{data}, std::move(ode), std::forward<Args>(args)...) {}
+SingleStaticEventStepper<Stepper, T, SD, OdeSys, ObjFun>::SingleStaticEventStepper(ObjFunData<T, ObjFun> data, OdeSys ode, Args&&... args) : Base(std::tuple{data}, std::move(ode), std::forward<Args>(args)...) {}
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename ObjFun>
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename ObjFun>
 template<typename... Args>
-SingleStaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun>::SingleStaticEventStepper(ObjFun obj_fun, int event_dir, OdeSys ode, T t0, State q0, Args&&... args) : Base(std::tuple{ObjFunData{std::move(obj_fun), T{0.0}, event_dir}}, std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...) {}
+SingleStaticEventStepper<Stepper, T, SD, OdeSys, ObjFun>::SingleStaticEventStepper(ObjFun obj_fun, int event_dir, OdeSys ode, T t0, State q0, Args&&... args) : Base(std::tuple{ObjFunData{std::move(obj_fun), T{0.0}, event_dir}}, std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...) {}
 
-template<typename Stepper, SolverPolicy SP, typename T, typename SD, typename OdeSys, typename... ObjFun, typename... Args>
-auto getEventStepper(std::tuple<ObjFunData<T, ObjFun>...> funcs, OdeSys ode, Args&&... args){
-    return StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>(std::move(funcs), std::move(ode), std::forward<Args>(args)...);
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun, typename... Args> requires (sizeof...(ObjFun) > 0)
+auto getEventStepper(std::tuple<ObjFunData<T, ObjFun>...> funcs, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args){
+    return StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>(std::move(funcs), std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
 }
 
 } // namespace ode
-

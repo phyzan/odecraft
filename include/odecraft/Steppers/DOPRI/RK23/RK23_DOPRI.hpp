@@ -8,7 +8,7 @@
  */
 
 #include <odecraft/Steppers/DOPRI/DOPRI.hpp>
-#include <odecraft/Core/RichSolver/RichBase.hpp>
+#include <odecraft/Core/BaseSolver/BaseSolver.hpp>
 
 
 namespace ode {
@@ -26,12 +26,12 @@ T rk23_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, co
 
 } // namespace ode::detail
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
-class RK23 : public detail::BaseDispatcher<GetDerived<RK23<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>{
+template<typename T, typename SD, typename OdeSys, typename Derived = void>
+class RK23 : public BaseSolver<GetDerived<RK23<T, SD, OdeSys, Derived>, Derived>, T, SD, OdeSys>{
 
     ODECRAFT_DERIVED_STEPPER;
 
-    using Base = detail::BaseDispatcher<GetDerived<RK23<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>;
+    using Base = BaseSolver<GetDerived<RK23<T, SD, OdeSys, Derived>, Derived>, T, SD, OdeSys>;
 
 public:
     using State = state_t<T, SD>;
@@ -44,7 +44,7 @@ public:
     static constexpr int    ERR_EST_ORDER = 2;
     static constexpr bool   IS_IMPLICIT   = false;
 
-    RK23(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    RK23(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1);
 
     DEFAULT_RULE_OF_FOUR(RK23)
 
@@ -99,37 +99,37 @@ private:
 // static constexpr members, so the class cannot be completed without them.
 // ============================================================================
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-constexpr typename RK23<T, SD, OdeSys, SP, Derived>::Atype RK23<T, SD, OdeSys, SP, Derived>::Amatrix() {
+template<typename T, typename SD, typename OdeSys, typename Derived>
+constexpr typename RK23<T, SD, OdeSys, Derived>::Atype RK23<T, SD, OdeSys, Derived>::Amatrix() {
     return {T(0),   T(0),      T(0),
             T(1)/2, T(0),      T(0),
             T(0),   T(3)/T(4), T(0),};
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-constexpr typename RK23<T, SD, OdeSys, SP, Derived>::Btype RK23<T, SD, OdeSys, SP, Derived>::Bmatrix(){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+constexpr typename RK23<T, SD, OdeSys, Derived>::Btype RK23<T, SD, OdeSys, Derived>::Bmatrix(){
     return {T(2)/9,
             T(1)/3,
             T(4)/9,};
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-constexpr typename RK23<T, SD, OdeSys, SP, Derived>::Ctype RK23<T, SD, OdeSys, SP, Derived>::Cmatrix(){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+constexpr typename RK23<T, SD, OdeSys, Derived>::Ctype RK23<T, SD, OdeSys, Derived>::Cmatrix(){
     return {T(0),
             T(1)/T(2),
             T(3)/T(4),};
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-constexpr typename RK23<T, SD, OdeSys, SP, Derived>::Etype RK23<T, SD, OdeSys, SP, Derived>::Ematrix() {
+template<typename T, typename SD, typename OdeSys, typename Derived>
+constexpr typename RK23<T, SD, OdeSys, Derived>::Etype RK23<T, SD, OdeSys, Derived>::Ematrix() {
     return {T(5)/T(72),
             T(-1)/T(12),
             T(-1)/T(9),
             T(1)/T(8),};
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-constexpr typename RK23<T, SD, OdeSys, SP, Derived>::Ptype RK23<T, SD, OdeSys, SP, Derived>::Pmatrix() {
+template<typename T, typename SD, typename OdeSys, typename Derived>
+constexpr typename RK23<T, SD, OdeSys, Derived>::Ptype RK23<T, SD, OdeSys, Derived>::Pmatrix() {
     return {T(1),  -T(4)/T(3),  T(5)/T(9),
             T(0),   T(1),      -T(2)/T(3),
             T(0),   T(4)/T(3), -T(8)/T(9),

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <odecraft/Core/RichSolver/RichBase.hpp>
+#include <odecraft/Core/BaseSolver/BaseSolver.hpp>
 
 
 namespace ode{
@@ -64,12 +64,12 @@ void coef_mat_interp_dop853(state_t<T, SD>& result, const T& t, const T& t1, con
 } // namespace ode::detail
 
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
-class DOP853 : public detail::BaseDispatcher<GetDerived<DOP853<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>{
+template<typename T, typename SD, typename OdeSys, typename Derived = void>
+class DOP853 : public BaseSolver<GetDerived<DOP853<T, SD, OdeSys, Derived>, Derived>, T, SD, OdeSys>{
 
     ODECRAFT_DERIVED_STEPPER;
 
-    using Base = detail::BaseDispatcher<GetDerived<DOP853<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>;
+    using Base = BaseSolver<GetDerived<DOP853<T, SD, OdeSys, Derived>, Derived>, T, SD, OdeSys>;
     using Coefs = DOP_COEFS<T>;
 
 public:
@@ -84,7 +84,7 @@ public:
     static constexpr int    ERR_EST_ORDER  = Coefs::ERR_EST_ORDER;  // 7
     static constexpr bool   IS_IMPLICIT    = false;
 
-    DOP853(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    DOP853(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1);
 
     DEFAULT_RULE_OF_FOUR(DOP853)
 

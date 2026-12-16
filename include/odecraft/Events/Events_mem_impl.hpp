@@ -7,9 +7,9 @@
 
 namespace ode{
 
-template<typename Derived, EventPolicy EP, typename T, typename State, typename MaskFunc>
+template<typename Derived, typename T, typename State, typename MaskFunc>
 template<isStateInterp<T, State> Callable>
-bool EventBase<Derived, EP, T, State, MaskFunc>::locate_state(T& out,
+bool EventBase<Derived, T, State, MaskFunc>::locate_state(T& out,
     const T& t_old,
     const T& t_new,
     const State& q_old,
@@ -27,9 +27,9 @@ bool EventBase<Derived, EP, T, State, MaskFunc>::locate_state(T& out,
     }
 }
 
-template<typename T, typename State, isObjFun<T, State> Target, typename MaskFunc, EventPolicy EP, typename Derived>
+template<typename T, typename State, isObjFun<T, State> Target, typename MaskFunc, typename Derived>
 template<isStateInterp<T, State> Callable>
-bool PreciseEvent<T, State, Target, MaskFunc, EP, Derived>::locate_impl(T& t_out,
+bool PreciseEvent<T, State, Target, MaskFunc, Derived>::locate_impl(T& t_out,
     const T& t_old,
     const T& t_new,
     const State& q_old,
@@ -65,9 +65,9 @@ bool PreciseEvent<T, State, Target, MaskFunc, EP, Derived>::locate_impl(T& t_out
 }
 
 
-template<typename T, typename State, typename MaskFunc, EventPolicy EP, typename Derived>
+template<typename T, typename State, typename MaskFunc, typename Derived>
 template<isStateInterp<T, State> Callable>
-bool PeriodicEvent<T, State, MaskFunc, EP, Derived>::locate_impl(T& t,
+bool PeriodicEvent<T, State, MaskFunc, Derived>::locate_impl(T& t,
     const T& t_old,
     const T& t_new,
     const State& /*q_old*/,

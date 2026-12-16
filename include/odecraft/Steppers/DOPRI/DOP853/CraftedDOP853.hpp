@@ -14,7 +14,7 @@ namespace ode::crafted{
 
 /// @brief Dormand-Prince 8(5,3) adaptive stepper, for tight tolerances.
 template<typename T>
-using DOP853 = ::ode::DOP853<T, SD, ode_t<T>, ::ode::SolverPolicy::RichVirtual>;
+using DOP853 = ::ode::DynamicEventStepper<::ode::tags::DOP853, T, SD, ode_t<T>>;
 
 } // namespace ode::crafted
 

@@ -39,9 +39,9 @@ XDIFF_FORCEINLINE T rk23_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t
 } // namespace ode::detail
 
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-RK23<T, SD, OdeSys, SP, Derived>::RK23(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int direction, EventList<T, State> events)
-    : Base(std::move(ode), t0, q0, std::move(rtol), atol, std::move(min_step), std::move(max_step), std::move(stepsize), direction, std::move(events)),
+template<typename T, typename SD, typename OdeSys, typename Derived>
+RK23<T, SD, OdeSys, Derived>::RK23(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int direction)
+    : Base(std::move(ode), t0, q0, std::move(rtol), atol, std::move(min_step), std::move(max_step), std::move(stepsize), direction),
       ystage_scratch_(q0), err_scratch_(std::move(atol)) {
     // the stages and the dense-output coefficients take the shape of the rhs at q0
     K_.fill(rhs_like<T, SD>(q0));
@@ -49,21 +49,21 @@ RK23<T, SD, OdeSys, SP, Derived>::RK23(OdeSys ode, T t0, State q0, RealState rto
     this->rhs(K_[Nstages], t0, q0);
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void RK23<T, SD, OdeSys, SP, Derived>::Reset(){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void RK23<T, SD, OdeSys, Derived>::Reset(){
     Base::Reset();
     this->rhs(K_[Nstages], this->t_new(), this->vector_new());
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void RK23<T, SD, OdeSys, SP, Derived>::ReAdjust(const State& new_vector){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void RK23<T, SD, OdeSys, Derived>::ReAdjust(const State& new_vector){
     Base::ReAdjust(new_vector);
     // the first stage of the next step (FSAL)
     this->rhs(K_[Nstages], this->t(), new_vector);
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void RK23<T, SD, OdeSys, SP, Derived>::cache_coef_matrix() const{
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void RK23<T, SD, OdeSys, Derived>::cache_coef_matrix() const{
     if (coef_mat_is_cached_){
         return;
     }
@@ -72,8 +72,8 @@ void RK23<T, SD, OdeSys, SP, Derived>::cache_coef_matrix() const{
     coef_mat_is_cached_ = true;
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-T RK23<T, SD, OdeSys, SP, Derived>::step_impl(T& t_new, State& q_new, const T& t, const T& h, const State& q){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+T RK23<T, SD, OdeSys, Derived>::step_impl(T& t_new, State& q_new, const T& t, const T& h, const State& q){
     decltype(auto) r = ystage_scratch_.get(); // the stage input, a state
     decltype(auto) scaled_err = err_scratch_.get();
     return detail::rk23_step_impl<T, SD>(
@@ -94,8 +94,8 @@ T RK23<T, SD, OdeSys, SP, Derived>::step_impl(T& t_new, State& q_new, const T& t
     );
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-StepResult RK23<T, SD, OdeSys, SP, Derived>::adapt_impl(T& t_new, T& habs_new, State& q_new, const T& t, const T& habs, const State& q){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+StepResult RK23<T, SD, OdeSys, Derived>::adapt_impl(T& t_new, T& habs_new, State& q_new, const T& t, const T& habs, const State& q){
     coef_mat_is_cached_ = false; // K_ is about to change
     // FSAL: the previous step's last stage becomes this step's first
     copy_state<typename SD::rhs_dtor>(K_[0], K_[Nstages]);
@@ -117,8 +117,8 @@ StepResult RK23<T, SD, OdeSys, SP, Derived>::adapt_impl(T& t_new, T& habs_new, S
     );
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-auto RK23<T, SD, OdeSys, SP, Derived>::local_interp_impl() const{
+template<typename T, typename SD, typename OdeSys, typename Derived>
+auto RK23<T, SD, OdeSys, Derived>::local_interp_impl() const{
     this->cache_coef_matrix();
     return make_light_functor([](State& out, const T& t, const auto& t1, const auto& t2, const auto& y1, const auto& y2, const auto& cm){
         return coef_mat_interp<T, SD>(out, t, t1, t2, y1, y2, cm.data(), INTERP_ORDER);

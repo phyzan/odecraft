@@ -57,8 +57,8 @@ BoxedEvent<T, VarState<T>> make_variational_periodic_event(
 namespace ode{
 
 #define ODECRAFT_INSTANTIATE_EVENTS_OF(T, S)                                                        \
-    template class PreciseEvent<T, S, objfun_t<T, S>, maskfunc_t<T, S>, EventPolicy::Virtual>;  \
-    template class PeriodicEvent<T, S, maskfunc_t<T, S>, EventPolicy::Virtual>;                 \
+    template class PreciseEvent<T, S, objfun_t<T, S>, maskfunc_t<T, S>>;                            \
+    template class PeriodicEvent<T, S, maskfunc_t<T, S>>;                                           \
     template class EventCollection<T, S>;
 
 #define ODECRAFT_INSTANTIATE_EVENTS(T)                      \

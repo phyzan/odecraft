@@ -202,8 +202,7 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
     const int nd = this->ndim();
 
     // Every integration sets its own initial conditions through do_set_ics
-    EventList<double, State> events{};
-    pbox::Box<OdeRichSolver<double, FieldSD<NDIM>>> solver = Steppers::make<UtilPolicy::RichVirtual, FieldSD<NDIM>>(method,
+    BoxedSolver<double, FieldSD<NDIM>> solver = Steppers::make_stepper<double, FieldSD<NDIM>>(method,
         define_ode_system<double, FieldSD<NDIM>>(
             [this](State& out, double t, const State& q){
                 RegularVectorField::OdeFuncNorm(out.data(), t, q.data());
@@ -211,7 +210,7 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
             // The finite differences of the implicit steppers count a coordinate below atol as zero
             ::ode::interp::detail::uniform_state<NDIM>(nd, atol)
         ),
-        0.0, ::ode::interp::detail::uniform_state<NDIM>(nd, 0), ::ode::interp::detail::uniform_state<NDIM>(nd, rtol), ::ode::interp::detail::uniform_state<NDIM>(nd, atol), min_step, max_step, stepsize, +1, std::move(events));
+        0.0, ::ode::interp::detail::uniform_state<NDIM>(nd, 0), ::ode::interp::detail::uniform_state<NDIM>(nd, rtol), ::ode::interp::detail::uniform_state<NDIM>(nd, atol), min_step, max_step, stepsize, +1);
 
     const auto& X = this->grid().data();
     ndspan::Array1D<int, NDIM, InterpBase::ALLOC> N(nd);
@@ -266,7 +265,7 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
         return true;
     };
 
-    auto IntegrateDirection = [&](pbox::Box<OdeRichSolver<double, FieldSD<NDIM>>>& rich_solver, double& s_total, double* const * x, int& n_steps_tot, const int direction) -> int {
+    auto IntegrateDirection = [&](BoxedSolver<double, FieldSD<NDIM>>& line_solver, double& s_total, double* const * x, int& n_steps_tot, const int direction) -> int {
         // x[I] are preallocated arrays of size max_pts + 1. x[I][0] = x0[I], so at each step, we write to x[I][step], starting from x[I][1]
         ndspan::Array1D<double, NDIM, InterpBase::ALLOC> ics(nd);
         for (int axis=0; axis<nd; axis++){
@@ -275,7 +274,7 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
         
         assert(this->contains(ics.data()) && "Initial point out of bounds");
         assert((direction == 1 || direction == -1) && "Direction must be either +1 or -1");
-        if (!rich_solver->do_set_ics(0, State(ics.data(), nd), stepsize, direction)) {
+        if (!line_solver->do_set_ics(0, State(ics.data(), nd), stepsize, direction)) {
             return 0;
         }
         int n_steps = 0;
@@ -283,8 +282,8 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
 
 
         GetIdx(i_start, ics.data());
-        while ((n_steps < max_pts) && rich_solver->do_advance_by(ds)){
-            rich_solver->get_current_vector(q_new);
+        while ((n_steps < max_pts) && line_solver->do_advance_by(ds)){
+            line_solver->get_current_vector(q_new);
             GetIdx(i_curr, q_new.data());
             n_steps++;
             n_steps_tot++;
@@ -309,7 +308,7 @@ std::vector<ndspan::CArray2D<double, NDIM, 0>> RegularVectorField<NDIM, AS_VIRTU
                 break;
             }
         }
-        s_total += std::abs(rich_solver->get_time());
+        s_total += std::abs(line_solver->get_time());
         return n_steps;
     };
 

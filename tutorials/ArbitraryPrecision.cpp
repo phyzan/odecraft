@@ -17,8 +17,7 @@ void run(const char* label){
     State scale = {T{1}, T{1}}; // the typical size of each coordinate
     
     // Let's create a solver for the simple harmonic oscillator using the RK45 method
-    Box<OdeSolver<T, SD>> solver = make_vsolver<SD>(
-        tags::RK45{},
+    Box<OdeSolver<T, SD>> solver = make_stepper<tags::RK45, T, SD>(
         // The system: its Rhs, and scale, the typical size of each coordinate
         define_ode_system<T, SD>(
             [](auto& dq_dt, const auto& /*t*/, const auto& q){

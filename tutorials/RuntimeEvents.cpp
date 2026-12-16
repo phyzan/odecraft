@@ -126,8 +126,8 @@ int main(){
     T stepsize{0};
     int dir = 1;
 
-    auto solver = getSolver<SD, SolverPolicy::RichStatic>(
-        tags::RK45{},
+    auto solver = getEventStepper<tags::RK45, T, SD>(
+        make_event_list<T, State>(std::move(event_1), std::move(event_2)),
         define_ode_system<T, SD>(
             ODECRAFT_LAMBDA(out, /*t*/, q) {
                 const T omega{1}; // angular frequency
@@ -143,8 +143,7 @@ int main(){
         min_step,
         max_step,
         stepsize,
-        dir,
-        make_event_list<T, State>(std::move(event_1), std::move(event_2))
+        dir
     );
 
     auto yf = y0;

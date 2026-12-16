@@ -9,8 +9,6 @@
 namespace odetest {
 namespace {
 
-using ode::SolverPolicy;
-using ode::UtilPolicy;
 using ode::contracts::VarSD;
 namespace chaos = ode::chaos;
 
@@ -35,12 +33,21 @@ auto saddle_system(Problem problem){
 }
 
 /// @brief A variational solver of the saddle from q = (1, 1), deviation d0, renormalized every `period`.
-template<typename Stepper, typename SD, SolverPolicy SP = SolverPolicy::Static, typename T, typename Problem>
-auto saddle_solver(Problem problem, int dir, const state_t<T, SD>& d0, const T& period, ode::EventList<T, var_state_t<SD, T>> events = {}){
+template<typename Stepper, typename SD, typename T, typename Problem>
+auto saddle_solver(Problem problem, int dir, const state_t<T, SD>& d0, const T& period){
     const Settings<T> s = settings<Stepper, T>();
     const auto q0 = var_state_t<SD, T>{.main = make_state<SD, T>({1, 1}), .variation = d0};
-    return chaos::getVariationalSolver<SP, SD>(Stepper{}, saddle_system<SD, T>(std::move(problem)), T(0), q0, period, var_rtol<SD>(s.rtol), var_atol<SD>(s.atol),
-        T(0), T(0), s.stepsize, dir, std::move(events));
+    return chaos::getVariationalSolver<Stepper, T, SD>(saddle_system<SD, T>(std::move(problem)), T(0), q0, period, var_rtol<SD>(s.rtol), var_atol<SD>(s.atol),
+        T(0), T(0), s.stepsize, dir);
+}
+
+/// @brief As saddle_solver, with events.
+template<typename Stepper, typename SD, typename T, typename Problem>
+auto saddle_event_solver(ode::EventList<T, var_state_t<SD, T>> events, Problem problem, int dir, const state_t<T, SD>& d0, const T& period){
+    const Settings<T> s = settings<Stepper, T>();
+    const auto q0 = var_state_t<SD, T>{.main = make_state<SD, T>({1, 1}), .variation = d0};
+    return chaos::getVariationalEventSolver<Stepper, T, SD>(std::move(events), saddle_system<SD, T>(std::move(problem)), T(0), q0, period,
+        var_rtol<SD>(s.rtol), var_atol<SD>(s.atol), T(0), T(0), s.stepsize, dir);
 }
 
 /// @brief The saddle's driver from q = (1, 1) and deviation (0.6, 0.8), renormalized every 0.5, with an event every unit of time.
@@ -178,8 +185,8 @@ TEMPLATE_TEST_CASE("Every integration routine gives the same Lyapunov exponent",
     using VarState = var_state_t<SD, T>;
     const double tol = lyapunov_accuracy<tags::RK45, T>();
     const T exact = Saddle::lyapunov_exponent(T(3), T(0.6), T(0.8));
-    auto solver = saddle_solver<tags::RK45, SD, SolverPolicy::RichStatic>(Saddle{}, 1, make_state<SD, T>({0.6, 0.8}), T(0.5),
-        ode::make_event_list<T, VarState>(ode::make_periodic_event<T, VarState>("tick", T(0.7))));
+    auto solver = saddle_event_solver<tags::RK45, SD>(ode::make_event_list<T, VarState>(ode::make_periodic_event<T, VarState>("tick", T(0.7))),
+        Saddle{}, 1, make_state<SD, T>({0.6, 0.8}), T(0.5));
 
     SECTION("advance"){
         while (solver.t() < T(3)){
@@ -216,7 +223,7 @@ TEMPLATE_TEST_CASE("Every integration routine gives the same Lyapunov exponent",
     }
 }
 
-TEMPLATE_TEST_CASE("A variational solver restarts clones and refuses what it cannot do", "[chaos][lifecycle]", ODECRAFT_TEST_SCALARS){
+TEMPLATE_TEST_CASE("A variational solver restarts copies and refuses what it cannot do", "[chaos][lifecycle]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     using SD = StaticSize<2>;
     using VarState = var_state_t<SD, T>;
@@ -235,46 +242,56 @@ TEMPLATE_TEST_CASE("A variational solver restarts clones and refuses what it can
         CHECK_THAT(abs_error(solver.lyapunov_exponent(), Saddle::lyapunov_exponent(T(3), T(0.6), T(0.8))), IsAtMost(tol));
     }
     SECTION("SetICs normalizes the new deviation, and refuses a zero one"){
-        REQUIRE(solver.SetICs(T(1), make_var_state<SD, T>({1, 1}, {0, 5}), T(0)));
+        REQUIRE(solver.SetICs(T(1), make_var_state<SD, T>({1, 1}, {0, 5})));
         CHECK_THAT(max_error<SD>(solver.vector_ics().variation, make_state<SD, T>({0, 1})), IsAtMost(roundoff));
         REQUIRE(solver.advance_until(T(2)));
         // Along the stable direction, forward: the exponent is -1
         CHECK_THAT(abs_error(solver.lyapunov_exponent(), T(-1)), IsAtMost(tol));
-        CHECK_FALSE(solver.SetICs(T(0), make_var_state<SD, T>({1, 1}, {0, 0}), T(0)));
+        CHECK_FALSE(solver.SetICs(T(0), make_var_state<SD, T>({1, 1}, {0, 0})));
     }
-    SECTION("a clone carries the estimate along"){
-        auto copy = solver.clone();
-        REQUIRE(copy->advance_until(T(3)));
+    SECTION("a copy carries the estimate along"){
+        auto copy = solver;
+        REQUIRE(copy.advance_until(T(3)));
         REQUIRE(solver.advance_until(T(3)));
-        CHECK(copy->lyapunov_exponent() == solver.lyapunov_exponent());
+        CHECK(copy.lyapunov_exponent() == solver.lyapunov_exponent());
     }
     SECTION("a period must be positive, a deviation non-zero, and an event may not move the state"){
         CHECK_THROWS_AS((saddle_solver<tags::RK45, SD>(Saddle{}, 1, make_state<SD, T>({1, 0}), T(0))), std::runtime_error);
         CHECK_THROWS_AS((saddle_solver<tags::RK45, SD>(Saddle{}, 1, make_state<SD, T>({0, 0}), T(0.5))), std::runtime_error);
         auto masked = ode::make_event_list<T, VarState>(ode::make_periodic_event<T, VarState>("kick", T(1),
             [](VarState& out, const T&, const VarState& q){ out = q; }));
-        CHECK_THROWS_AS((saddle_solver<tags::RK45, SD, SolverPolicy::RichStatic>(Saddle{}, 1, make_state<SD, T>({1, 0}), T(0.5), std::move(masked))), std::runtime_error);
+        CHECK_THROWS_AS((saddle_event_solver<tags::RK45, SD>(std::move(masked), Saddle{}, 1, make_state<SD, T>({1, 0}), T(0.5))), std::runtime_error);
     }
 }
 
 TEMPLATE_TEST_CASE("A variational solver is reached through the chaotic solver interface", "[chaos][virtual]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     using SD = StaticSize<2>;
+    using VarState = var_state_t<SD, T>;
     const auto q0 = make_var_state<SD, T>({1, 1}, {1, 0});
     const Settings<T> rk45 = settings<tags::RK45, T>(), dop853 = settings<tags::DOP853, T>();
 
-    using Sys = system_t<SD, T, Saddle>;
-    using Plain = chaos::VariationalSolver<tags::RK45, T, SD, Sys, SolverPolicy::Virtual>;
-    using Rich = chaos::VariationalSolver<tags::RK45, T, SD, Sys, SolverPolicy::RichVirtual>;
-    STATIC_REQUIRE(std::is_same_v<typename Plain::virtual_base, chaos::ChaoticSolver<T, SD, UtilPolicy::Virtual>>);
-    STATIC_REQUIRE(std::is_same_v<typename Rich::virtual_base, chaos::ChaoticSolver<T, SD, UtilPolicy::RichVirtual>>);
-    STATIC_REQUIRE(std::is_same_v<typename Plain::clone_type, ode::OdeSolver<T, VarSD<SD>>>);
-    STATIC_REQUIRE(std::is_void_v<typename chaos::VariationalSolver<tags::RK45, T, SD, Sys, SolverPolicy::Static>::virtual_base>);
+    using Plain = chaos::ChaoticSolver<T, SD>;
+    using WithEvents = chaos::ChaoticEventSolver<T, SD>;
+    STATIC_REQUIRE(std::is_base_of_v<ode::OdeSolver<T, VarSD<SD>>, Plain>);
+    STATIC_REQUIRE(std::is_base_of_v<ode::OdeEventSolver<T, VarSD<SD>>, WithEvents>);
+    STATIC_REQUIRE(std::is_same_v<chaos::BoxedChaoticSolver<T, SD>, pbox::Box<Plain>>);
+    STATIC_REQUIRE(std::is_same_v<chaos::BoxedChaoticEventSolver<T, SD>, pbox::Box<WithEvents>>);
+    // Two solvers of different types are not assigned to each other through it
+    STATIC_REQUIRE_FALSE(std::is_copy_assignable_v<Plain>);
+    STATIC_REQUIRE_FALSE(std::is_move_assignable_v<Plain>);
+    // The solver itself is static, and the class that holds it implements the interface
+    using Solver = chaos::VariationalSolver<tags::RK45, T, SD, system_t<SD, T, Saddle>>;
+    STATIC_REQUIRE_FALSE(std::is_polymorphic_v<Solver>);
+    STATIC_REQUIRE(std::is_base_of_v<Plain, chaos::DerivedChaoticSolver<Solver, T, SD>>);
 
-    pbox::Box<chaos::ChaoticSolver<T, SD, UtilPolicy::RichVirtual>> solver = chaos::make_variational_solver<UtilPolicy::RichVirtual, SD>(
-        tags::RK45{}, saddle_system<SD, T>(Saddle{}), T(0), q0, T(0.5), var_rtol<SD>(rk45.rtol), var_atol<SD>(rk45.atol));
+    chaos::BoxedChaoticEventSolver<T, SD> solver = chaos::make_variational_event_solver<tags::RK45, T, SD>(
+        ode::make_event_list<T, VarState>(ode::make_periodic_event<T, VarState>("tick", T(0.6))),
+        saddle_system<SD, T>(Saddle{}), T(0), q0, T(0.5), var_rtol<SD>(rk45.rtol), var_atol<SD>(rk45.atol));
     CHECK(solver->get_method() == "RK45");
     CHECK(solver->get_period() == T(0.5));
+    REQUIRE(solver->do_advance_to_event());
+    CHECK(solver->get_time() == T(0.6));
     REQUIRE(solver->do_advance_until(T(0.75)));
     const double bound = lyapunov_accuracy<tags::RK45, T>();
     CHECK(solver->get_elapsed_time() == T(0.75));
@@ -283,11 +300,21 @@ TEMPLATE_TEST_CASE("A variational solver is reached through the chaotic solver i
     CHECK_THAT(abs_error(solver->get_stretching_number(), T(0.25)), IsAtMost(bound));
     CHECK_THAT(abs_error(solver->get_kick(), T(1)), IsAtMost(bound));
 
-    auto plain = chaos::make_variational_solver<UtilPolicy::Virtual, SD>(tags::DOP853{}, saddle_system<SD, T>(Saddle{}), T(0), q0, T(0.5),
+    chaos::BoxedChaoticSolver<T, SD> plain = chaos::make_variational_solver<tags::DOP853, T, SD>(saddle_system<SD, T>(Saddle{}), T(0), q0, T(0.5),
         var_rtol<SD>(dop853.rtol), var_atol<SD>(dop853.atol));
     REQUIRE(plain->do_advance_until(T(2)));
     CHECK_THAT(abs_error(plain->get_lyapunov_exponent(), T(1)), IsAtMost(lyapunov_accuracy<tags::DOP853, T>()));
-    CHECK(plain->clone()->get_time() == T(2));
+    const auto copy = plain->clone();
+    CHECK(copy->get_time() == T(2));
+    const auto* chaotic_copy = dynamic_cast<const Plain*>(copy.get());
+    REQUIRE(chaotic_copy != nullptr);
+    CHECK(chaotic_copy->get_lyapunov_exponent() == plain->get_lyapunov_exponent());
+
+    const auto event_copy = solver->clone();
+    const auto* chaotic_event_copy = dynamic_cast<const WithEvents*>(event_copy.get());
+    REQUIRE(chaotic_event_copy != nullptr);
+    CHECK(chaotic_event_copy->get_event_col().size() == 1);
+    CHECK(chaotic_event_copy->get_lyapunov_exponent() == solver->get_lyapunov_exponent());
 }
 
 

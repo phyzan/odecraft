@@ -1,5 +1,7 @@
 #pragma once
 
+#include <odecraft/Core/SolverFactory.hpp>
+
 #include "Euler/Euler.hpp" // IWYU pragma: keep
 #include "DOPRI/RK23/RK23_DOPRI.hpp" // IWYU pragma: keep
 #include "DOPRI/RK45/RK45_DOPRI.hpp" // IWYU pragma: keep
@@ -17,8 +19,9 @@ using StepperCatalog = Catalog<tags::Euler, tags::RK4, tags::RK23, tags::RK45, t
  * @brief The catalog of the built-in steppers, for choosing one at runtime.
  *
  * Steppers::id<tags::RK45> is the runtime id of RK45, Steppers::getID("RK45") finds it by name,
- * and Steppers::make / Steppers::from_stepper turn an id back into the stepper. A catalog with
- * steppers of your own is declared the same way, e.g. Catalog<tags::RK45, tags::BDF, tags::MyStepper>.
+ * and Steppers::make_stepper, Steppers::make_event_stepper and Steppers::from_stepper turn an id
+ * back into the stepper. A catalog with steppers of your own is declared the same way, e.g.
+ * Catalog<tags::RK45, tags::BDF, tags::MyStepper>.
  */
 using Steppers = StepperCatalog<>;
 

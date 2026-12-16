@@ -10,7 +10,6 @@
 namespace odetest {
 namespace {
 
-using ode::SolverPolicy;
 using ode::ObjFunData;
 
 /// @brief An objective the solver stopped at: its index, and when.
@@ -64,7 +63,7 @@ template<typename Stepper, typename SD, typename T, typename... ObjFun>
 auto oscillator_stepper(const T& t0, int dir, ObjFunData<T, ObjFun>... objectives){
     const Settings<T> s = settings<Stepper, T>();
     const auto q0 = Oscillator::at<SD>(t0);
-    return ode::getEventStepper<Stepper, SolverPolicy::Static, T, SD>(std::tuple{objectives...}, as_system<SD, T>(Oscillator{}, q0), t0, q0,
+    return ode::getEventStepper<Stepper, T, SD>(std::tuple{objectives...}, as_system<SD, T>(Oscillator{}, q0), t0, q0,
         uniform_like<SD, T>(q0, s.rtol), uniform_like<SD, T>(q0, s.atol), T(0), T(0), s.stepsize, dir);
 }
 
@@ -73,7 +72,7 @@ template<typename Stepper, typename SD, typename T, typename... ObjFun>
 auto unit_step_stepper(int dir, ObjFunData<T, ObjFun>... objectives){
     const auto q0 = make_state<SD, T>({0, 0});
     const auto loose = uniform_tolerances<SD, T>(q0, T(1));
-    return ode::getEventStepper<Stepper, SolverPolicy::Static, T, SD>(std::tuple{std::move(objectives)...}, as_system<SD, T>(UniformMotion{}, q0), T(0), q0,
+    return ode::getEventStepper<Stepper, T, SD>(std::tuple{std::move(objectives)...}, as_system<SD, T>(UniformMotion{}, q0), T(0), q0,
         loose.rtol, loose.atol, T(0), T(1), T(1), dir);
 }
 
@@ -221,17 +220,17 @@ TEMPLATE_TEST_CASE("A static event stepper reports its objectives", "[events][st
     const auto hits = record_objectives(solver, T(1));
     CHECK(objectives_of(hits) == std::vector<int>{0, 1});
 
-    auto copy = solver.clone();
+    auto copy = solver;
     solver.Reset();
-    copy->Reset();
-    CHECK(objectives_of(record_objectives(*copy, T(1))) == objectives_of(record_objectives(solver, T(1))));
+    copy.Reset();
+    CHECK(objectives_of(record_objectives(copy, T(1))) == objectives_of(record_objectives(solver, T(1))));
 }
 
 TEMPLATE_TEST_CASE("A single objective stepper takes its objective with its settings or a direction alone", "[events][static]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     using SD = StaticSize<2>;
     using Objective = LevelOf<SD, T>;
-    using Single = ode::SingleStaticEventStepper<tags::RK45, T, SD, system_t<SD, T, Oscillator>, SolverPolicy::Static, Objective>;
+    using Single = ode::SingleStaticEventStepper<tags::RK45, T, SD, system_t<SD, T, Oscillator>, Objective>;
     const Settings<T> s = settings<tags::RK45, T>();
     const auto q0 = Oscillator::at<SD>(T(0));
     const auto rtol = uniform_like<SD, T>(q0, s.rtol);
@@ -268,8 +267,8 @@ TEMPLATE_TEST_CASE("A single objective stepper takes its objective with its sett
 
 // A solver with its system and objectives built in, as a class of its own
 template<typename T, typename SD>
-class Bouncer : public ode::StaticEventStepper<tags::RK45, T, SD, system_t<SD, T, Oscillator>, SolverPolicy::Static, LevelOf<SD, T>, LevelOf<SD, T>> {
-    using Base = ode::StaticEventStepper<tags::RK45, T, SD, system_t<SD, T, Oscillator>, SolverPolicy::Static, LevelOf<SD, T>, LevelOf<SD, T>>;
+class Bouncer : public ode::StaticEventStepper<tags::RK45, T, SD, system_t<SD, T, Oscillator>, LevelOf<SD, T>, LevelOf<SD, T>> {
+    using Base = ode::StaticEventStepper<tags::RK45, T, SD, system_t<SD, T, Oscillator>, LevelOf<SD, T>, LevelOf<SD, T>>;
 public:
     // x = +-0.5, in either direction
     template<typename... Args>
@@ -293,15 +292,16 @@ TEMPLATE_TEST_CASE("A static event stepper works through the virtual interface",
     using SD = StaticSize<2>;
     const auto q0 = make_state<SD, T>({0, 0});
     const auto loose = uniform_tolerances<SD, T>(q0, T(1));
-    auto solver = ode::getEventStepper<tags::RK45, SolverPolicy::Virtual, T, SD>(
+    auto stepper = ode::getEventStepper<tags::RK45, T, SD>(
         std::tuple{ObjFunData<T, LevelOf<SD, T>>{.func = {0, 0.3}}}, as_system<SD, T>(UniformMotion{}, q0), T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), 1);
+    ode::DerivedOdeSolver<decltype(stepper), T, SD> solver(std::move(stepper));
     ode::OdeSolver<T, SD>& base = solver;
 
     REQUIRE(base.do_advance());
-    CHECK(solver.is_at_objective());
+    CHECK(solver.stepper().is_at_objective());
     CHECK_THAT(abs_error(base.get_time(), T(0.3)), IsAtMost(20 * epsilon<T>()));
     REQUIRE(base.do_advance());
-    CHECK_FALSE(solver.is_at_objective());
+    CHECK_FALSE(solver.stepper().is_at_objective());
     CHECK(base.get_time() == T(1));
 }
 

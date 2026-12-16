@@ -11,7 +11,6 @@
 namespace odetest {
 namespace {
 
-using ode::SolverPolicy;
 
 /// @brief An event the solver stopped at: which one, when, and the state it reported there.
 template<typename T, typename State>
@@ -95,8 +94,8 @@ TEMPLATE_TEST_CASE("Precise events locate every crossing in the requested direct
                                     std::reverse(expected.begin(), expected.end());
                                 }
 
-                                auto solver = make_solver<Stepper, SD>(Oscillator{}, t0, Oscillator::at<SD>(t0), dir,
-                                    ode::make_event_list<T, state_t<T, SD>>(zero_of_x<SD>(ftol, crossing)));
+                                auto solver = make_event_solver<Stepper, SD>(ode::make_event_list<T, state_t<T, SD>>(zero_of_x<SD>(ftol, crossing)),
+                                    Oscillator{}, t0, Oscillator::at<SD>(t0), dir);
                                 const auto hits = record_events(solver, t_end);
 
                                 REQUIRE(hits.size() == expected.size());
@@ -124,8 +123,8 @@ TEMPLATE_TEST_CASE("A crossing is reported once the root has been passed", "[eve
     for (int dir : {1, -1}){
         CAPTURE(dir);
         const T t0 = dir == 1 ? T(0) : T(5);
-        auto solver = make_solver<tags::RK45, SD>(Oscillator{}, t0, Oscillator::at<SD>(t0), dir,
-            ode::make_event_list<T, state_t<T, SD>>(zero_of_x<SD>(T(1e-4), 0)));
+        auto solver = make_event_solver<tags::RK45, SD>(ode::make_event_list<T, state_t<T, SD>>(zero_of_x<SD>(T(1e-4), 0)),
+            Oscillator{}, t0, Oscillator::at<SD>(t0), dir);
         const auto hits = record_events(solver, dir == 1 ? T(5) : T(0));
         REQUIRE(hits.size() == 2);
         for (const auto& hit : hits){
@@ -147,8 +146,8 @@ TEMPLATE_TEST_CASE("Periodic events fire every period from the start time", "[ev
                 const T period = T(0.4);
                 // A periodic event fires at most once per step, so the steps are kept shorter than
                 // its period: at float tolerances DOP853 would otherwise step over some of the ticks
-                auto solver = make_solver<Stepper, SD>(Oscillator{}, t0, Oscillator::at<SD>(t0), dir,
-                    ode::make_event_list<T, state_t<T, SD>>(ode::make_periodic_event<T, state_t<T, SD>>("tick", period)), T(period / T(2)));
+                auto solver = make_event_solver<Stepper, SD>(ode::make_event_list<T, state_t<T, SD>>(ode::make_periodic_event<T, state_t<T, SD>>("tick", period)),
+                    Oscillator{}, t0, Oscillator::at<SD>(t0), dir, T(period / T(2)));
                 const auto hits = record_events(solver, T(t0 + T(3 * dir)));
 
                 REQUIRE(hits.size() == 7);
@@ -167,7 +166,7 @@ TEMPLATE_TEST_CASE("Periodic events fire every period from the start time", "[ev
 template<typename Stepper, typename SD, typename T>
 auto unit_step_solver(const state_t<T, SD>& q0, int dir, ode::EventList<T, state_t<T, SD>> events){
     const auto loose = uniform_tolerances<SD, T>(q0, T(1));
-    return ode::getSolver<SD, SolverPolicy::RichStatic>(Stepper{}, as_system<SD, T>(UniformMotion{}, q0), T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), dir, std::move(events));
+    return ode::getEventStepper<Stepper, T, SD>(std::move(events), as_system<SD, T>(UniformMotion{}, q0), T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), dir);
 }
 
 template<typename SD, typename T>
@@ -411,7 +410,7 @@ TEMPLATE_TEST_CASE("A solver reports the event it is at", "[events][runtime]", O
     CHECK(solver.event_col().size() == 2);
     CHECK(solver.event_idx("teleport") == 1);
     CHECK(solver.event_idx("missing") == -1);
-    CHECK(solver.get_event_idx("a") == 0);
+    CHECK(solver.event_idx("a") == 0);
     CHECK_FALSE(solver.at_event());
     CHECK_FALSE(solver.current_event());
 
@@ -423,13 +422,12 @@ TEMPLATE_TEST_CASE("A solver reports the event it is at", "[events][runtime]", O
     CHECK(state.event->name() == "a");
     CHECK_FALSE(state.is_masked);
     CHECK_FALSE(solver.at_canon_event());
-    CHECK(solver.get_at_event(0));
-    CHECK(solver.get_current_event().idx == 0);
+    CHECK(solver.at_event(0));
 
     REQUIRE(solver.advance_to_event());
     CHECK(solver.current_event().idx == 1);
     CHECK(solver.current_event().is_masked);
-    CHECK(solver.get_at_canon_event());
+    CHECK(solver.at_canon_event());
     CHECK(solver.event_col().event(1).is_masked());
     CHECK_FALSE(solver.event_col().event(1).mask_delayed());
     CHECK(solver.event_col().event(1).direction() == 1);
@@ -439,7 +437,7 @@ TEMPLATE_TEST_CASE("A solver reports the event it is at", "[events][runtime]", O
     CHECK_THAT(text.str(), Catch::Matchers::ContainsSubstring("teleport"));
 }
 
-TEMPLATE_TEST_CASE("Reset and clones carry the events along", "[events][runtime][lifecycle]", ODECRAFT_TEST_SCALARS){
+TEMPLATE_TEST_CASE("Reset and copies carry the events along", "[events][runtime][lifecycle]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     for_each_type<AllSteppers>([]<typename Stepper>(){
         DYNAMIC_SECTION(Stepper::name){
@@ -455,8 +453,8 @@ TEMPLATE_TEST_CASE("Reset and clones carry the events along", "[events][runtime]
 
             solver.Reset();
             REQUIRE(solver.advance_to_event());
-            auto copy = solver.clone();
-            CHECK(names_of(record_events(*copy, T(1.6))) == names_of(record_events(solver, T(1.6))));
+            auto copy = solver;
+            CHECK(names_of(record_events(copy, T(1.6))) == names_of(record_events(solver, T(1.6))));
         }
     });
 }

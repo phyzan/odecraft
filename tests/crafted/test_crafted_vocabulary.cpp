@@ -90,7 +90,6 @@ TEST_CASE("The re-exported names are those of the header-only interface", "[craf
     STATIC_REQUIRE(std::is_same_v<StepResult, ode::StepResult>);
     STATIC_REQUIRE(std::is_same_v<RootPolicy, ode::RootPolicy>);
     STATIC_REQUIRE(std::is_same_v<EventOptions, ode::EventOptions>);
-    STATIC_REQUIRE(std::is_same_v<EventPolicy, ode::EventPolicy>);
     STATIC_REQUIRE(std::is_same_v<EventCounter<double, SD>, ode::EventCounter<double, SD>>);
     STATIC_REQUIRE(std::is_same_v<Interval<double>, ode::interp::uni::Interval<double>>);
     STATIC_REQUIRE(std::is_same_v<Steppers, ode::Steppers>);

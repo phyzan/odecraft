@@ -1,5 +1,5 @@
-// Solvers of the compiled interface: built at runtime by make_rich_vsolver for every stepper
-// and scalar type the library ships, and driven through the OdeSolver and OdeRichSolver
+// Solvers of the compiled interface: built at runtime by make_event_stepper for every stepper
+// and scalar type the library ships, and driven through the OdeSolver and OdeEventSolver
 // interfaces, on states of any rank.
 
 #include <cmath>
@@ -16,24 +16,24 @@ using namespace ode::crafted;
 
 /// @brief A solver of the oscillator from t = 0, with the settings the tests give its stepper.
 template<typename T>
-BoxedRichSolver<T> oscillator_solver(const std::string& stepper, int dir = 1, bool with_jacobian = true, EventList<T> events = {}){
+BoxedEventSolver<T> oscillator_solver(const std::string& stepper, int dir = 1, bool with_jacobian = true){
     const Steppers::Id id = Steppers::getID(stepper);
     const Settings<T> s = settings_of<T>(id);
     const State<T> q0 = oscillator::at(T(0));
-    return make_rich_vsolver<T>(id, oscillator::system<T>(with_jacobian), T(0), q0, filled_like(q0, s.rtol), filled_like(q0, s.atol),
-        T(0), T(0), s.stepsize, dir, std::move(events));
+    return make_event_stepper<T>(id, {}, oscillator::system<T>(with_jacobian), T(0), q0, filled_like(q0, s.rtol), filled_like(q0, s.atol),
+        T(0), T(0), s.stepsize, dir);
 }
 
 
-TEMPLATE_TEST_CASE("make_rich_vsolver builds every compiled stepper", "[crafted][solvers]", ODECRAFT_CRAFTED_SCALARS){
+TEMPLATE_TEST_CASE("make_event_stepper builds every compiled stepper", "[crafted][solvers]", ODECRAFT_CRAFTED_SCALARS){
     using T = TestType;
-    STATIC_REQUIRE(std::is_same_v<BoxedRichSolver<T>, ode::BoxedSolver<T, SD, ode::UtilPolicy::RichVirtual>>);
+    STATIC_REQUIRE(std::is_same_v<BoxedEventSolver<T>, ode::BoxedEventSolver<T, SD>>);
     for (const std::string& name : stepper_names){
         DYNAMIC_SECTION(name){
             const double bound = settings_of<T>(Steppers::getID(name)).error;
             for (int dir : {1, -1}){
                 CAPTURE(dir);
-                BoxedRichSolver<T> solver = oscillator_solver<T>(name, dir);
+                BoxedEventSolver<T> solver = oscillator_solver<T>(name, dir);
                 CHECK(solver->get_method() == name);
                 CHECK(solver->get_direction() == dir);
                 REQUIRE(solver->do_advance_until(T(5 * dir)));
@@ -46,7 +46,7 @@ TEMPLATE_TEST_CASE("make_rich_vsolver builds every compiled stepper", "[crafted]
 
 TEMPLATE_TEST_CASE("Without a Jacobian an implicit compiled stepper differences the system", "[crafted][solvers][findiff]", ODECRAFT_CRAFTED_SCALARS){
     using T = TestType;
-    BoxedRichSolver<T> solver = oscillator_solver<T>("BDF", 1, false);
+    BoxedEventSolver<T> solver = oscillator_solver<T>("BDF", 1, false);
     REQUIRE(solver->do_advance_until(T(5)));
     CHECK_THAT(max_error(current_vector(*solver), oscillator::at(T(5))), IsAtMost(settings<tags::BDF, T>().error));
 
@@ -62,9 +62,9 @@ TEMPLATE_TEST_CASE("Without a Jacobian an implicit compiled stepper differences 
 TEMPLATE_TEST_CASE("A compiled solver is driven through its interfaces", "[crafted][solvers][virtual]", ODECRAFT_CRAFTED_SCALARS){
     using T = TestType;
     const double bound = settings<tags::RK45, T>().error;
-    BoxedRichSolver<T> boxed = oscillator_solver<T>("RK45");
-    OdeRichSolver<T>& rich = *boxed;
-    OdeSolver<T>& solver = rich; // a rich solver is a solver too
+    BoxedEventSolver<T> boxed = oscillator_solver<T>("RK45");
+    OdeEventSolver<T>& with_events = *boxed;
+    OdeSolver<T>& solver = with_events; // a solver with events is a solver too
 
     SECTION("accessors"){
         CHECK(solver.get_ics_time() == T(0));
@@ -172,7 +172,7 @@ TEMPLATE_TEST_CASE("A state of rank two is integrated as its flattened component
             const Steppers::Id id = Steppers::getID(name);
             const Settings<T> s = settings_of<T>(id);
             const State<T> q0 = at(T(0));
-            BoxedRichSolver<T> solver = make_rich_vsolver<T>(id, system, T(0), q0, filled_like(q0, s.rtol), filled_like(q0, s.atol));
+            BoxedEventSolver<T> solver = make_event_stepper<T>(id, {}, system, T(0), q0, filled_like(q0, s.rtol), filled_like(q0, s.atol));
             REQUIRE(solver->do_advance_until(T(3)));
             const State<T> q = current_vector(*solver);
             CHECK(q.ndim() == 2);

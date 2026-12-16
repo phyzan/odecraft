@@ -55,9 +55,9 @@ void rk4_interp(state_t<T, SD>& out, const T& t, const T& t1, const T& t2, const
 } // namespace ode::detail
 
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-RK4<T, SD, OdeSys, SP, Derived>::RK4(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T /*min_step*/, T /*max_step*/, T stepsize, int dir, EventList<T, State> events)
-    : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), 0, 0, stepsize, dir, std::move(events)),
+template<typename T, typename SD, typename OdeSys, typename Derived>
+RK4<T, SD, OdeSys, Derived>::RK4(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T /*min_step*/, T /*max_step*/, T stepsize, int dir)
+    : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), 0, 0, stepsize, dir),
       ystage_scratch_(q0) {
     // min_step and max_step are not used in RK4
     // the stages take the shape of the rhs at q0
@@ -67,8 +67,8 @@ RK4<T, SD, OdeSys, SP, Derived>::RK4(OdeSys ode, T t0, State q0, RealState rtol,
 #endif
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-StepResult RK4<T, SD, OdeSys, SP, Derived>::adapt_impl(T& t_new, T& habs_new, State& q_new, const T& t, const T& habs, const State& q){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+StepResult RK4<T, SD, OdeSys, Derived>::adapt_impl(T& t_new, T& habs_new, State& q_new, const T& t, const T& habs, const State& q){
     // standard Runge-Kutta-4 with fixed step size
 
     interp_data_is_cached_ = false; // K_ is about to change
@@ -92,8 +92,8 @@ StepResult RK4<T, SD, OdeSys, SP, Derived>::adapt_impl(T& t_new, T& habs_new, St
     }
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-auto RK4<T, SD, OdeSys, SP, Derived>::local_interp_impl() const{
+template<typename T, typename SD, typename OdeSys, typename Derived>
+auto RK4<T, SD, OdeSys, Derived>::local_interp_impl() const{
 #ifdef ODECRAFT_RK4_DENSE
     // a step straight from the start of the interval to t, which starts from the same derivative f1
     return make_light_functor([](State& out, const T& t, const auto& ode_sys, const auto& t1, const auto& y1, const auto& f1, const auto& K_scratch, const auto& ystage_scratch){
@@ -112,8 +112,8 @@ auto RK4<T, SD, OdeSys, SP, Derived>::local_interp_impl() const{
 #endif
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void RK4<T, SD, OdeSys, SP, Derived>::cache_interp_data() const{
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void RK4<T, SD, OdeSys, Derived>::cache_interp_data() const{
     if (interp_data_is_cached_){
         return;
     }

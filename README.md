@@ -180,15 +180,15 @@ int main(){
 
         ode::EventList<T, State> event_list = ode::make_event_list<T, State>(std::move(event));
 
-        auto solver = ode::make_rich_vsolver<SD>(
-            ode::tags::RK45{},
+        auto solver = ode::make_event_stepper<ode::tags::RK45, T, SD>(
+            std::move(event_list),
             lorenz,
             T{0.0},
             y0,
             rtol, atol,
             min_step, max_step, first_step,
-            dir,
-            std::move(event_list));
+            dir
+        );
 
         solver->do_advance_to_event(10000, {"MyEvent"});
 
@@ -214,8 +214,7 @@ int main(){
         FullState full_rtol{.main = rtol, .variation = rtol};
         FullState full_atol{.main = atol, .variation = atol};
 
-        auto solver = ode::chaos::make_variational_solver<ode::UtilPolicy::Virtual, SD>(
-            ode::tags::RK45{},
+        auto solver = ode::chaos::make_variational_solver<ode::tags::RK45, T, SD>(
             lorenz,
             T{0.0},
             full_q0,
@@ -238,7 +237,7 @@ int main(){
 
 ## The ODE system: `OdeSys`
 
-Every solver takes its ODE system as its first argument, and its type as the template parameter `OdeSys`. Most problems need no class for it: a factory makes the system out of a callable Rhs, `rhs(out, t, q)`.
+Every solver takes its ODE system as its first argument, or right after its events if it has any, and its type as the template parameter `OdeSys`. Most problems need no class for it: a factory makes the system out of a callable Rhs, `rhs(out, t, q)`.
 
 ### Ready-made systems
 
@@ -297,23 +296,42 @@ struct Oscillator : ode::OdeSystem<Oscillator, T, SD>, ode::sys::FinDiffTrait<Os
 
 ## Choosing a stepper
 
-A stepper is chosen by its *tag*, a type: `ode::tags::Euler`, `ode::tags::RK4`, `ode::tags::RK23`, `ode::tags::RK45`, `ode::tags::DOP853` or `ode::tags::BDF`. The factories take one by value, as above, and the static ones as a template argument:
+A stepper is chosen by its *tag*, a type: `ode::tags::Euler`, `ode::tags::RK4`, `ode::tags::RK23`, `ode::tags::RK45`, `ode::tags::DOP853` or `ode::tags::BDF`. There is one factory for each kind of solver, and its template arguments are the tag, the scalar type and the system descriptor:
+
+| Factory | Returns |
+|---------|---------|
+| `ode::getSolver<Stepper, T, SD>(ode, t0, q0, args...)` | a solver, by its own type |
+| `ode::getEventStepper<Stepper, T, SD>(events, ode, t0, q0, args...)` | a solver with events, by its own type |
+| `ode::make_stepper<Stepper, T, SD>(ode, t0, q0, args...)` | a solver, boxed behind the interface `ode::OdeSolver` |
+| `ode::make_event_stepper<Stepper, T, SD>(events, ode, t0, q0, args...)` | a solver with events, boxed behind the interface `ode::OdeEventSolver` |
+
+`events` is a list made with `ode::make_event_list`, as above, or `{}` for none. `args` are `rtol` and `atol`, and then, all optional, `min_step`, `max_step`, `stepsize` and `dir`:
 
 ```cpp
-auto solver = ode::getSolver<SD, ode::SolverPolicy::Static>(ode::tags::BDF{}, lorenz, T{0.0}, y0, rtol, atol);
+auto solver = ode::getSolver<ode::tags::BDF, T, SD>(lorenz, T{0.0}, y0, rtol, atol);
 ```
+
+A solver by its own type has no virtual methods. The boxed ones are held by a class that implements the interface, and it can hold a solver of your own as well, e.g. one with events known at compile time:
+
+```cpp
+ode::DerivedOdeSolver<decltype(solver), T, SD> boxed(solver); // ode::DerivedEventSolver, for one with a list of events
+const ode::OdeSolver<T, SD>& base = boxed;
+base.get_time(); // solver.t()
+```
+
+The variational solvers have the same four factories in `ode::chaos`, which take the renormalization period after `q0`: `getVariationalSolver`, `getVariationalEventSolver`, `make_variational_solver` and `make_variational_event_solver`.
 
 To choose one at runtime, a `Catalog` of tags maps each to an id and a name. `ode::Steppers` is the catalog of the built-in ones:
 
 ```cpp
 ode::Steppers::Id id = ode::Steppers::getID("DOP853"); // or ode::Steppers::id<ode::tags::DOP853>
-auto solver = ode::Steppers::make<ode::UtilPolicy::RichVirtual, SD>(id, lorenz, T{0.0}, y0, rtol, atol);
+auto solver = ode::Steppers::make_stepper<T, SD>(id, lorenz, T{0.0}, y0, rtol, atol); // or make_event_stepper<T, SD>(id, events, lorenz, ...)
 std::cout << solver->get_method(); // DOP853
 ```
 
 `Catalog::from_stepper` hands the tag of an id to a generic lambda, for anything else that takes a tag. The pre-compiled `ode::crafted` interface takes its steppers by their id in `Steppers`.
 
-Unlike an enum, the set of steppers is open. A stepper of your own is a class template, say `mylib::Midpoint<T, SD, OdeSys, SolverPolicy SP, typename Derived = void>`, built on the solver bases like those in `include/odecraft/Steppers` (see `tests/src/catalog.cpp` for one outside `namespace ode`). Declaring its tag, at global scope, makes it usable wherever the built-in ones are, and it can be listed in a catalog of your own:
+Unlike an enum, the set of steppers is open. A stepper of your own is a class template, say `mylib::Midpoint<T, SD, OdeSys, typename Derived = void>`, built on `ode::BaseSolver` like those in `include/odecraft/Steppers` (see `tests/support/renamed_stepper.hpp` for one outside `namespace ode`). Declaring its tag, at global scope, makes it usable wherever the built-in ones are, and it can be listed in a catalog of your own:
 
 ```cpp
 ODECRAFT_DECLARE_STEPPER(Midpoint, mylib::Midpoint) // declares ode::tags::Midpoint

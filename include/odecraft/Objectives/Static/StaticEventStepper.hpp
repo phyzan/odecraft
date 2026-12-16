@@ -1,6 +1,10 @@
 #pragma once
 
-#include <odecraft/Core/RichSolver/RichBase.hpp>
+#include <array>
+#include <cstddef>
+#include <tuple>
+
+#include <odecraft/Core/BaseSolver/BaseSolver.hpp>
 
 namespace ode{
 
@@ -24,15 +28,14 @@ ObjFunData(Callable, T, int) -> ObjFunData<T, Callable>;
 /*
 StaticEventStepper passes itself as the Derived type to the base solver class,
 and as a result it is the most derived class in the CRTP hierarchy.
-That means that any class deriving from StaticEventStepper that overrides functions like `PerformStep` will not have those overrides called by the base solver class,.
-For virtual inheritance this might not be the case, so it is best not to override any of the base solver functions, but only extend the functionality.
+That means that any class deriving from StaticEventStepper that overrides functions like `PerformStep` will not have those overrides called by the base solver class, so it is best not to override any of the base solver functions, but only extend the functionality.
 */
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename... ObjFun>
-class StaticEventStepper : public Stepper::template type<T, SD, OdeSys, SP, StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>>{
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun>
+class StaticEventStepper : public Stepper::template type<T, SD, OdeSys, StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>>{
 
     ODECRAFT_DERIVED_STEPPER;
 
-    using Base = typename Stepper::template type<T, SD, OdeSys, SP, StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun...>>;
+    using Base = typename Stepper::template type<T, SD, OdeSys, StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>>;
 
 public:
     using State = state_t<T, SD>;
@@ -78,10 +81,10 @@ private:
     int current_idx = -1;
 };
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename ObjFun>
-class SingleStaticEventStepper : public StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun>{
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename ObjFun>
+class SingleStaticEventStepper : public StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun>{
 
-    using Base = StaticEventStepper<Stepper, T, SD, OdeSys, SP, ObjFun>;
+    using Base = StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun>;
     using State = state_t<T, SD>;
 public:
 
@@ -93,11 +96,9 @@ public:
 
 };
 
-template<typename Stepper, SolverPolicy SP, typename T, typename SD, typename OdeSys, typename... ObjFun, typename... Args>
-auto getEventStepper(std::tuple<ObjFunData<T, ObjFun>...> funcs, OdeSys ode, Args&&... args);
+/// @brief The stepper with the tag Stepper, with the objectives `funcs`. The other arguments are those of the stepper.
+/// There is at least one objective, so {} is an empty list of events: see the other getEventStepper.
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun, typename... Args> requires (sizeof...(ObjFun) > 0)
+auto getEventStepper(std::tuple<ObjFunData<T, ObjFun>...> funcs, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args);
 
-
-
-
-}; // namespace ode
-
+} // namespace ode

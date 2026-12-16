@@ -1,43 +1,46 @@
 #pragma once
 
+#include <memory>
+#include <stdexcept>
+
 #include "BaseSolver.hpp"
 
 
 namespace ode{
 
-template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+template<typename Derived, typename T, typename SD, typename OdeSys>
 template<isObserver<T, state_t<T, SD>> Callable>
-bool BaseSolver<Derived, T, SD, OdeSys, SP>::advance_until(const T& time, Callable&& observer){
+bool BaseSolver<Derived, T, SD, OdeSys>::advance_until(const T& time, Callable&& observer){
     return this->generic_advance_until(time, std::forward<Callable>(observer), nullptr);
 }
 
-template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+template<typename Derived, typename T, typename SD, typename OdeSys>
 template<isObserver<T, state_t<T, SD>> Callable, isArray<T> ArrayType>
-bool BaseSolver<Derived, T, SD, OdeSys, SP>::advance_until(const T& time, Callable&& observer, ArrayType&& checkpoints){
+bool BaseSolver<Derived, T, SD, OdeSys>::advance_until(const T& time, Callable&& observer, const ArrayType& checkpoints){
     return this->generic_advance_until(
         time,
         std::forward<Callable>(observer),
-        std::forward<ArrayType>(checkpoints)
+        checkpoints
     );
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+template<typename Derived, typename T, typename SD, typename OdeSys>
 template<isObserver<T, state_t<T, SD>> Callable>
-BoxedInterp<T, SD> BaseSolver<Derived, T, SD, OdeSys, SP>::interpolate_until(const T& time, Callable&& observer){
+BoxedInterp<T, SD> BaseSolver<Derived, T, SD, OdeSys>::interpolate_until(const T& time, Callable&& observer){
     return this->generic_interpolate_until(time, std::forward<Callable>(observer));
 }
 
 
-template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
-template<typename Callable, typename ArrayLike>
-bool BaseSolver<Derived, T, SD, OdeSys, SP>::generic_advance_until(
+template<typename Derived, typename T, typename SD, typename OdeSys>
+template<typename Callable, typename ArrayType>
+bool BaseSolver<Derived, T, SD, OdeSys>::generic_advance_until(
     const T& time,
     Callable&& observer,
-    ArrayLike&& checkpoints){
+    const ArrayType& checkpoints){
 
     static_assert(isObserver<Callable, T, State> || std::is_same_v<std::decay_t<Callable>, std::nullptr_t>, "Callable must be an observer or nullptr");
-    static_assert(isArray<ArrayLike, T> || std::is_same_v<std::decay_t<ArrayLike>, std::nullptr_t>, "ArrayLike must be an array or nullptr");
+    static_assert(isArray<ArrayType, T> || std::is_same_v<std::decay_t<ArrayType>, std::nullptr_t>, "ArrayLike must be an array or nullptr");
 
     if (! this->is_running()){
         this->warn_dead();
@@ -51,7 +54,7 @@ bool BaseSolver<Derived, T, SD, OdeSys, SP>::generic_advance_until(
         throw std::runtime_error(GetStr("Cannot advance until time ", time, " because it is in the opposite direction of integration. Current time is ", this->t(), " and direction is ", d, "."));
     }
 
-    constexpr bool explicit_steps = !std::is_same_v<std::decay_t<ArrayLike>, std::nullptr_t>;
+    constexpr bool explicit_steps = !std::is_same_v<std::decay_t<ArrayType>, std::nullptr_t>;
 
     const bool has_checkpoints = [&](){
         if constexpr (explicit_steps) {
@@ -145,9 +148,9 @@ bool BaseSolver<Derived, T, SD, OdeSys, SP>::generic_advance_until(
 
 }
 
-template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
+template<typename Derived, typename T, typename SD, typename OdeSys>
 template<typename Callable>
-BoxedInterp<T, SD> BaseSolver<Derived, T, SD, OdeSys, SP>::generic_interpolate_until(const T& time, Callable&& observer){
+BoxedInterp<T, SD> BaseSolver<Derived, T, SD, OdeSys>::generic_interpolate_until(const T& time, Callable&& observer){
 
     // The chain grows as alternating point / open-interval / point entries, and always ends
     // on a point at the last time reached. Each callback bridges from that point to wherever

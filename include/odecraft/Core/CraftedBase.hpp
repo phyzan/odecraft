@@ -4,16 +4,18 @@
  * @file Core/CraftedBase.hpp
  * @brief The abstract solver interfaces every compiled stepper is reached through.
  *
- * Header-only: OdeSolver and OdeRichSolver are pure interfaces with nothing to compile.
- * The CRTP bases (BaseSolver, RichSolver) are likewise never instantiated on their own --
- * they are parameterised on their Derived stepper, so no two translation units could share
- * an instantiation. Their templated member functions do come in here, so that a stepper
- * held by its concrete type still accepts an arbitrary observer or checkpoint container.
+ * Header-only: OdeSolver and OdeEventSolver are pure interfaces with nothing to compile, and the
+ * classes that implement them are compiled with the stepper they hold. So is BaseSolver, which is
+ * parameterised on the solver built on it: no two steppers could share an instantiation. Its
+ * templated member functions do come in here, so that a stepper held by its concrete type still
+ * accepts an arbitrary observer or checkpoint container.
  */
 
 #include <odecraft/Events/CraftedEvents.hpp>
+#include <odecraft/Objectives/Dynamic/DynamicEventStepper.hpp> // IWYU pragma: keep
 
-#include "RichSolver/RichBase.hpp" // IWYU pragma: keep
+#include "SolverFactory.hpp"
+#include "VirtualBase.hpp"
 #include "BaseSolver/BaseSolver_mem_impl.hpp" // IWYU pragma: keep
 
 
@@ -24,19 +26,20 @@
  * @param CLS  Unqualified stepper class name in namespace ode, e.g. RK45.
  * @param T    Scalar type.
  *
- * Only SolverPolicy::RichVirtual is shipped. The compiled interface deliberately does not
- * offer a policy choice.
+ * Every stepper is shipped with events, behind the OdeEventSolver interface: the solver is a
+ * DynamicEventStepper, held by a DerivedEventSolver. Both are compiled along with their bases.
  */
-#define ODECRAFT_STEPPER_ARGS(T) T, ::ode::crafted::SD, ::ode::crafted::ode_t<T>, ::ode::SolverPolicy::RichVirtual
+#define ODECRAFT_STEPPER_ARGS(T) T, ::ode::crafted::SD, ::ode::crafted::ode_t<T>
 
-#define ODECRAFT_STEPPER_TYPE(CLS, T) ode::CLS<ODECRAFT_STEPPER_ARGS(T)>
-#define ODECRAFT_STEPPER_BASE(CLS, T) ode::BaseSolver<ODECRAFT_STEPPER_TYPE(CLS, T), ODECRAFT_STEPPER_ARGS(T)>
-#define ODECRAFT_STEPPER_RICH(CLS, T) ode::RichSolver<ODECRAFT_STEPPER_TYPE(CLS, T), ODECRAFT_STEPPER_ARGS(T)>
+#define ODECRAFT_STEPPER_SOLVER(CLS, T) ode::DynamicEventStepper<::ode::tags::CLS, ODECRAFT_STEPPER_ARGS(T)>
 
-#define ODECRAFT_STEPPER_SET(SPEC, CLS, T)                                                              \
-    SPEC class ODECRAFT_STEPPER_BASE(CLS, T);                                                           \
-    SPEC class ODECRAFT_STEPPER_RICH(CLS, T);                                                           \
-    SPEC class ODECRAFT_STEPPER_TYPE(CLS, T);                                                           
+#define ODECRAFT_STEPPER_SET(SPEC, CLS, T)                                                                                              \
+    SPEC class ode::BaseSolver<ODECRAFT_STEPPER_SOLVER(CLS, T), ODECRAFT_STEPPER_ARGS(T)>;                                              \
+    SPEC class ode::CLS<ODECRAFT_STEPPER_ARGS(T), ODECRAFT_STEPPER_SOLVER(CLS, T)>;                                                     \
+    SPEC class ODECRAFT_STEPPER_SOLVER(CLS, T);                                                                                         \
+    SPEC class ode::detail::OdeSolverImpl<ODECRAFT_STEPPER_SOLVER(CLS, T), T, ::ode::crafted::SD, ::ode::crafted::OdeEventSolver<T>>;   \
+    SPEC class ode::detail::EventSolverImpl<ODECRAFT_STEPPER_SOLVER(CLS, T), T, ::ode::crafted::SD, ::ode::crafted::OdeEventSolver<T>>; \
+    SPEC class ode::DerivedEventSolver<ODECRAFT_STEPPER_SOLVER(CLS, T), T, ::ode::crafted::SD>;
 
 /// @brief Declare a stepper's instantiations as provided by the library (Crafted headers).
 /// Scalar first, so it can be driven straight from ODECRAFT_FOR_EACH_SCALAR.
@@ -67,11 +70,11 @@ template<typename T>
 using OdeSolver = ::ode::OdeSolver<T, SD>;
 
 template<typename T>
-using OdeRichSolver = ::ode::OdeRichSolver<T, SD>;
+using OdeEventSolver = ::ode::OdeEventSolver<T, SD>;
 
-/// @brief Owning handle to an OdeRichSolver.
+/// @brief Owning handle to an OdeEventSolver.
 template<typename T>
-using BoxedRichSolver = ::ode::BoxedSolver<T, SD, ::ode::UtilPolicy::RichVirtual>;
+using BoxedEventSolver = ::ode::BoxedEventSolver<T, SD>;
 
 /// @brief Owning handle to a dense-output interpolant.
 template<typename T, typename D = SD>

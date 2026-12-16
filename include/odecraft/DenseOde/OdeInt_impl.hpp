@@ -216,7 +216,7 @@ double ODE<T, SD>::runtime()const{
 }
 
 template<typename T, typename SD>
-const OdeRichSolver<T, SD>* ODE<T, SD>::solver()const{
+const OdeEventSolver<T, SD>* ODE<T, SD>::solver()const{
     return solver_.get_raw_pointer();
 }
 
@@ -254,7 +254,7 @@ void ODE<T, SD>::register_event(size_t i){
 
 template<typename T, typename SD>
 template<typename ArrayType, typename Callable>
-bool ODE<T, SD>::priv_integrate_until(OdeResult<T, SD>* out, const T& t_max, ArrayType&& t_store, const std::vector<EventOptions>& event_options, Callable&& observer, bool interpolate){
+bool ODE<T, SD>::priv_integrate_until(OdeResult<T, SD>* out, const T& t_max, const ArrayType& t_store, const std::vector<EventOptions>& event_options, Callable&& observer, bool interpolate){
 
     static_assert(isObserver<Callable, T, State> || std::is_same_v<std::decay_t<Callable>, std::nullptr_t>, "Callable must be an observer or nullptr");
     static_assert(isArray<ArrayType, T> || std::is_same_v<std::decay_t<ArrayType>, std::nullptr_t>, "ArrayLike must be an array or nullptr");
@@ -272,9 +272,9 @@ bool ODE<T, SD>::priv_integrate_until(OdeResult<T, SD>* out, const T& t_max, Arr
 
     auto emit = [&](OdeResult<T, SD>&& res, BoxedInterp<T, SD>&& dense){
         if (interpolate){
-            auto* rich_res = dynamic_cast<OdeSolution<T, SD>*>(out);
-            assert(rich_res && "Output must be of type OdeSolution when interpolation is enabled");
-            *rich_res = OdeSolution<T, SD>(std::move(res), std::move(dense));
+            auto* solution = dynamic_cast<OdeSolution<T, SD>*>(out);
+            assert(solution && "Output must be of type OdeSolution when interpolation is enabled");
+            *solution = OdeSolution<T, SD>(std::move(res), std::move(dense));
         } else {
             *out = std::move(res);
         }
@@ -407,12 +407,11 @@ bool ODE<T, SD>::priv_integrate_until(OdeResult<T, SD>* out, const T& t_max, Arr
 template<typename T, typename SD>
 template<typename Stepper, typename OdeSys>
 void ODE<T, SD>::init(Stepper /*stepper*/, OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events){
-    BoxedSolver<T, SD, UtilPolicy::RichVirtual> stepper = make_solver<UtilPolicy::RichVirtual, SD>(Stepper{}, std::move(ode), std::move(t0), std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir, std::move(events));
-    this->init(std::move(stepper));
+    this->init(make_event_stepper<Stepper, T, SD>(std::move(events), std::move(ode), std::move(t0), std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir));
 }
 
 template<typename T, typename SD>
-void ODE<T, SD>::init(BoxedSolver<T, SD, UtilPolicy::RichVirtual> stepper){
+void ODE<T, SD>::init(BoxedEventSolver<T, SD> stepper){
     solver_ = std::move(stepper);
     const EventCollection<T, State>& event_coll = this->solver_->get_event_col();
     cached_idx_.resize(event_coll.size(), 0);

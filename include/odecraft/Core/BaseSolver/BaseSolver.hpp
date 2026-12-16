@@ -12,8 +12,9 @@
  *
  * The solver maintains internal state including current/previous solution
  * vectors, time values, step sizes, and integration status. It supports
- * forward and backward integration, adaptive step size control, dense
- * output interpolation, and event detection.
+ * forward and backward integration, adaptive step size control and dense
+ * output interpolation. Events are a layer on top of a stepper: see
+ * DynamicEventStepper and StaticEventStepper.
  */
 
 
@@ -21,29 +22,14 @@
 #include <string_view>
 
 #include <odecraft/Toolkit/Toolkit.hpp> // IWYU pragma: keep
-#include <odecraft/Core/VirtualTraits.hpp>
-#include <odecraft/Core/VirtualBase.hpp> // IWYU pragma: keep
+#include <odecraft/Core/Status.hpp>
+#include <odecraft/Core/StepperTag.hpp>
+#include <odecraft/Interpolation/Univariate/StateInterp.hpp>
 #include <odecraft/OdeSystem/OdeSystem.hpp> // IWYU pragma: keep
 
 namespace ode{
 
 namespace detail {
-
-struct adl_tag {};
-
-template<typename F>
-concept has_stepper_tag = requires(const F* p) { stepper_tag(p, adl_tag{}); };
-
-template<typename F>
-struct stepper_type_getter {
-    using type = void;
-};
-
-template<typename F> requires has_stepper_tag<F>
-struct stepper_type_getter<F> {
-    using type = decltype(stepper_tag(std::declval<const F*>(), adl_tag{}));
-};
-
 
 template<typename T>
 struct StaticSolverFactors{
@@ -79,8 +65,8 @@ using StepperFactors = std::conditional_t<
 } // namespace ode::detail
 
 /*
-Method naming, for the CRTP chains of odecraft (BaseSolver, RichSolver, EventBase, NdInterpolator,
-VectorField) and every class deriving from them:
+Method naming, for the CRTP chains of odecraft (BaseSolver, EventBase, NdInterpolator, VectorField)
+and every class deriving from them:
     lower()       concrete; not meant to be overridden
     Upper()       may be overridden; always has a default
     lower_impl()  protected, must be overridden; its default is a static_assert
@@ -91,27 +77,15 @@ chain (it has no Derived parameter). A class that closes two chains at once rede
 methods that both of them give it.
 
 Each chain starts at a hook base (StepperHook, EventHook, InterpolatorHook, VectorFieldHook), which
-derives from the polymorphic interface, or an empty class, and holds the lower_impl() defaults: an
-explicit instantiation of the CRTP base, as in the compiled library, does not reach them.
+holds the lower_impl() defaults: an explicit instantiation of the CRTP base, as in the compiled
+library, does not reach them. The hooks of EventBase, NdInterpolator and VectorField also derive from
+the polymorphic interface, the last two only if asked to. A solver derives from no interface: see
+VirtualBase.hpp.
 */
 
-/**
- * @brief The base of BaseSolver: it derives from the interface a solver is reached through, and
- * holds the defaults of the methods every stepper must implement.
- *
- * The interface is the one SolverVirtualTypeTraits gives: OdeSolver or OdeRichSolver for the
- * virtual policies, EmptySolver for the static ones.
- */
-template<typename Derived, typename T, typename SD, SolverPolicy SP>
-class StepperHook : public traits::SolverVirtualTypeTraits<Derived, T, SD, SP>::type {
-
-    using Interface = typename traits::SolverVirtualTypeTraits<Derived, T, SD, SP>::type;
-
-public:
-
-    /// @brief The interface the solver is reached through (OdeSolver, OdeRichSolver, or one
-    /// a solver specializes SolverVirtualTypeTraits for), void for the static policies.
-    using virtual_base = std::conditional_t<std::is_same_v<Interface, EmptySolver>, void, Interface>;
+/// @brief The base of BaseSolver, which holds the defaults of the methods every stepper must implement.
+template<typename T, typename SD>
+class StepperHook {
 
 protected:
 
@@ -142,9 +116,8 @@ protected:
  * @brief Base class for adaptive-step ODE solvers using CRTP.
  *
  * BaseSolver provides the common infrastructure for ODE integration including
- * state management, step size adaptation, interpolation, and event detection.
- * Derived classes must implement the core stepping algorithm via static
- * method overrides.
+ * state management, step size adaptation and interpolation. Derived classes must
+ * implement the core stepping algorithm via static method overrides.
  *
  * @tparam Derived The derived solver class (CRTP pattern). Must define:
  *                 - static constexpr bool IS_IMPLICIT
@@ -153,13 +126,12 @@ protected:
  * @tparam T       Scalar type for computations (e.g., double, float).
  * @tparam SD      The System Descriptor
  * @tparam OdeSys  OdeSystem type
- * @tparam SP      Solver policy controlling behavior (see SolverPolicy enum).
  *
  * @note This class uses static polymorphism (CRTP). The derived class passes itself as the
  *       first template parameter.
  */
-template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
-class BaseSolver : public StepperHook<Derived, T, SD, SP> {
+template<typename Derived, typename T, typename SD, typename OdeSys>
+class BaseSolver : public StepperHook<T, SD> {
     static_assert(traits::isOdeSystem<OdeSys, T, SD>, "`OdeSys` is not of the ode::OdeSystem class");
 public:
 
@@ -177,14 +149,6 @@ public:
 
     /// @brief The type of the ODE system, whose members say how it computes its Jacobian.
     using ode_system_type = OdeSys;
-
-    /// @brief What clone() points to: the solver itself for the static policies, OdeSolver for
-    /// the virtual ones. Not virtual_base: clone() overrides OdeSolver::clone(), and a
-    /// std::unique_ptr return type cannot be covariant.
-    using typename StepperHook<Derived, T, SD, SP>::virtual_base;
-    using clone_type = std::conditional_t<std::is_void_v<virtual_base>, Derived, OdeSolver<T, SD>>;
-
-    static constexpr SolverPolicy Policy = SP;
 
     BaseSolver() = delete;
 
@@ -276,12 +240,6 @@ public:
     /// @brief Compute an appropriate step size from the current state.
     T                   auto_step() const;
 
-    /**
-     * @brief Create a dynamically allocated copy of this solver.
-     * @return Pointer to a new solver instance. Caller owns the memory.
-     */
-    std::unique_ptr<clone_type> clone() const;
-
     // MODIFIERS
 
     /**
@@ -319,9 +277,8 @@ public:
      * @param observer Callable `bool(t, q, t_ptr)`, invoked after every successful step.
      *     `t`     : Current integration time.
      *     `q` : Current state vector.
-     *     `t_ptr` : Address of the checkpoint the solver lands on, else null.
-     *               If checkpoints.size() == 0, it is null on every call but the last,
-     *               where it is `&time`.
+     *     `t_ptr` : Address of the checkpoint the solver lands on, else null, also at `time` if
+     *               that is not a checkpoint. So it is always null for an empty `checkpoints`.
      *     Return `false` to stop advancing immediately.
      * @return `true` if the solver reached `time`, `false` if stopped early
      */
@@ -329,7 +286,7 @@ public:
     bool    advance_until(
         const T& time,
         Callable&& observer,
-        ArrayType&& checkpoints
+        const ArrayType& checkpoints
     );
 
     /**
@@ -378,71 +335,6 @@ public:
      */
     BoxedInterp<T, SD> state_interpolator(int bdr1, int bdr2) const;
 
-    // VIRTUAL INTERFACE ALIASES (inline overrides to avoid virtual calls)
-    // Accessors
-    void                get_rhs(RhsState& out, const T& t, const State& q) const { rhs(out, t, q); }
-    void                get_jac(JacMat& out, const T& t, const State& q) const { jac(out, t, q); }
-    void                get_jac(JacMat& out, const T& t, const State& q, const State& dq) const { jac(out, t, q, dq); }
-    const T&            get_time() const { return t(); }
-    const T&            get_new_time() const { return t_new(); }
-    const T&            get_old_time() const { return t_old(); }
-    void                get_current_vector(State& out) const { THIS->FillCurrentState(out); }
-    const State&        get_new_vector() const { return vector_new(); }
-    const State&        get_old_vector() const { return vector_old(); }
-    const T&            get_ics_time() const { return t_ics(); }
-    const State&        get_ics_vector() const {return vector_ics();}
-    const T&            get_stepsize() const { return stepsize(); }
-    int                 get_direction() const { return direction(); }
-    const RealState&    get_rtol() const { return rtol(); }
-    const RealState&    get_atol() const { return atol(); }
-    const T&            get_min_step() const { return min_step(); }
-    const T&            get_max_step() const { return max_step(); }
-    size_t              get_step_count() const { return step_count(); }
-    bool                get_is_running() const {return is_running();}
-    StepperStatus       get_status() const { return status(); }
-    std::string_view    get_message() const { return message(); }
-    bool                get_validate_ics(const T& t0, const State& q0) const { return THIS->ValidateICs(t0, q0); }
-    bool                get_has_valid_ics() const { return has_valid_ics(); }
-    std::string_view    get_method() const { return method(); }
-    BoxedInterp<T, SD>  get_state_interpolator(int bdr1, int bdr2) const { return state_interpolator(bdr1, bdr2); }
-    T                   get_auto_step(const T& t, const State& q) const { return auto_step(t, q); }
-    T                   get_auto_step() const { return auto_step(); }
-    std::ostream&       show_state(std::ostream& out) const { return THIS->ShowState(out); }
-
-    // Modifiers
-    bool                do_advance() { return advance(); }
-    bool                do_advance_by(T interval) { return advance_by(interval); }
-
-    bool                do_advance_until(T time) { return advance_until(time); }
-
-    bool                do_advance_until(T time, const observer_t<T, State>& observer) {
-        if (observer == nullptr){
-            return advance_until(time);
-        } else {
-            return advance_until(time, observer);
-        }
-    }
-
-    bool                do_advance_until(T time, const observer_t<T, State>& observer, std::span<const T> checkpoints) {
-        if (observer == nullptr){
-            return generic_advance_until(time, nullptr, checkpoints);
-        } else {
-            return generic_advance_until(time, observer, checkpoints);
-        }
-    }
-
-    BoxedInterp<T, SD>   do_interpolate_until(T time) { return interpolate_until(time); }
-    BoxedInterp<T, SD>   do_interpolate_until(T time, const observer_t<T, State>& observer) {
-        if (observer == nullptr){
-            return interpolate_until(time);
-        } else {
-            return interpolate_until(time, observer);
-        }
-    }
-
-    void                do_reset() { THIS->Reset(); }
-    bool                do_set_ics(T t0, State y0, T stepsize = 0, int direction = 0) { return THIS->SetICs(std::move(t0), std::move(y0), stepsize, direction); }
-
     /// @brief Name of the stepper
     std::string_view method() const {
         static_assert(detail::has_stepper_tag<Derived>, "No stepper tag found: declare the stepper with ODECRAFT_DECLARE_STEPPER");
@@ -450,8 +342,6 @@ public:
     }
 
 protected:
-
-    using MainSolverType = BaseSolver;
 
     // =================== STATIC OVERRIDES (NECESSARY) ===============================
     // Derived classes MUST implement these attributes, and the methods declared in StepperHook.
@@ -523,8 +413,7 @@ protected:
         T min_step,
         T max_step,
         T stepsize,
-        int direction,
-        EventList<T, State> events={});
+        int direction);
 
     // ==================================================
 
@@ -561,7 +450,7 @@ private:
     bool    generic_advance_until(
         const T& time,
         Callable&& observer,
-        ArrayType&& checkpoints
+        const ArrayType& checkpoints
     );
 
     template<typename Callable>
@@ -598,14 +487,5 @@ private:
     worker_t<State>    y_scratch_;
     worker_t<RhsState> f0_scratch_, f1_scratch_;
 };
-
-
-namespace traits{
-
-template<typename cls, typename derived>
-using GetDerived = std::conditional_t<(std::is_same_v<derived, void>), cls, derived>;
-
-} // namespace ode::traits
-
 
 } // namespace ode

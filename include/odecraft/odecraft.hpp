@@ -4,9 +4,9 @@
 #include "Toolkit/Toolkit.hpp" // IWYU pragma: keep
 #include "DenseOde/OdeInt_impl.hpp" // IWYU pragma: keep
 #include "Core/BaseSolver/BaseSolver_impl.hpp" // IWYU pragma: keep
-#include "Core/RichSolver/RichBase_impl.hpp" // IWYU pragma: keep
 #include "Events/Events_impl.hpp" // IWYU pragma: keep
-#include "Objectives/StaticEventStepper_impl.hpp" // IWYU pragma: keep
+#include "Objectives/Dynamic/DynamicEventStepper_impl.hpp" // IWYU pragma: keep
+#include "Objectives/Static/StaticEventStepper_impl.hpp" // IWYU pragma: keep
 #include "OdeResult/OdeResult_impl.hpp" // IWYU pragma: keep
 #include "Interpolation/MultiDim/NdInterpolator_impl.hpp" // IWYU pragma: keep
 #include "Interpolation/MultiDim/Regular/Grids_impl.hpp" // IWYU pragma: keep

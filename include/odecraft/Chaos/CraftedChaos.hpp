@@ -24,13 +24,13 @@
 
 namespace ode::crafted{
 
-/// @brief Abstract variational solver: an OdeRichSolver that also reports Lyapunov data.
+/// @brief Abstract variational solver: an OdeEventSolver that also reports Lyapunov data.
 template<typename T>
-using ChaoticSolver = ::ode::chaos::ChaoticSolver<T, SD, ::ode::UtilPolicy::RichVirtual>;
+using ChaoticEventSolver = ::ode::chaos::ChaoticEventSolver<T, SD>;
 
-/// @brief Owning handle to a ChaoticSolver.
+/// @brief Owning handle to a ChaoticEventSolver.
 template<typename T>
-using BoxedChaoticSolver = pbox::Box<ChaoticSolver<T>>;
+using BoxedChaoticEventSolver = ::ode::chaos::BoxedChaoticEventSolver<T, SD>;
 
 /**
  * @brief ODE driver that additionally records renormalisation times and Lyapunov values.
@@ -79,6 +79,7 @@ public:
 /**
  * @brief Construct a variational solver of the requested method.
  * @param method   Which stepper to use for the augmented system: its id in Steppers.
+ * @param events   Events to monitor during integration, none of them masked; {} for none.
  * @param ode      Rhs and (strongly recommended) Jacobian of the *original* system.
  * @param t0       Initial time.
  * @param q0       Initial state: `.main` of the original system, and `.variation` the initial
@@ -86,11 +87,12 @@ public:
  * @param period   Time between renormalisations of the deviation vector.
  * @param rtol     Relative error tolerance, per component of @p q0.
  * @param atol     Absolute error tolerance, per component of @p q0.
- * @see make_rich_vsolver for the step-size parameters.
+ * @see make_event_stepper for the step-size parameters.
  */
 template<typename T>
-BoxedChaoticSolver<T> make_variational_solver(
+BoxedChaoticEventSolver<T> make_variational_event_solver(
     Steppers::Id method,
+    EventList<T, VarState<T>> events,
     ode_t<T> ode,
     T t0,
     VarState<T> q0,
@@ -100,13 +102,12 @@ BoxedChaoticSolver<T> make_variational_solver(
     T min_step = 0,
     T max_step = 0,
     T stepsize = 0,
-    int dir = 1,
-    EventList<T, VarState<T>> events = {}
+    int dir = 1
 );
 
-#define ODECRAFT_EXTERN_CHAOS_FACTORY(T)                                        \
-    extern template BoxedChaoticSolver<T> make_variational_solver<T>(           \
-        Steppers::Id, ode_t<T>, T, VarState<T>, T, VarState<T>, VarState<T>, T, T, T, int, EventList<T, VarState<T>>);
+#define ODECRAFT_EXTERN_CHAOS_FACTORY(T)                                                \
+    extern template BoxedChaoticEventSolver<T> make_variational_event_solver<T>(        \
+        Steppers::Id, EventList<T, VarState<T>>, ode_t<T>, T, VarState<T>, T, VarState<T>, VarState<T>, T, T, T, int);
 
 ODECRAFT_FOR_EACH_SCALAR(ODECRAFT_EXTERN_CHAOS_FACTORY)
 
@@ -122,30 +123,27 @@ ODECRAFT_FOR_EACH_SCALAR(ODECRAFT_EXTERN_CHAOS_FACTORY)
  * @param CLS  The stepper class driving the augmented system, e.g. RK45, whose tag is tags::CLS.
  * @param T    Scalar type.
  *
-*/
-#define ODECRAFT_VARIATIONAL_SOLVER(CLS, T)                                                                 \
-    ::ode::chaos::VariationalSolver<::ode::tags::CLS, T, ::ode::crafted::SD, ::ode::crafted::ode_t<T>, ::ode::SolverPolicy::RichVirtual>
+ * As ODECRAFT_STEPPER_SET, with one more layer on each side: the solver is a VariationalSolver on a
+ * DynamicEventStepper, held by a DerivedChaoticEventSolver.
+ */
+#define ODECRAFT_VARIATIONAL_ARGS(T)                                                                                        \
+    T, ::ode::crafted::VarSD, ::ode::chaos::VariationalOdeSystem<T, ::ode::crafted::SD, ::ode::crafted::ode_t<T>>
 
-#define ODECRAFT_VARIATIONAL_SYS(T)                                                                         \
-    ode::chaos::VariationalOdeSystem<T, ::ode::crafted::SD, ::ode::crafted::ode_t<T>>
+#define ODECRAFT_VARIATIONAL_SOLVER(CLS, T)                                                                                 \
+    ode::chaos::VariationalSolver<::ode::EventTag<::ode::tags::CLS>, T, ::ode::crafted::SD, ::ode::crafted::ode_t<T>>
 
-#define ODECRAFT_VARIATIONAL_STEPPER(CLS, T)                                                                \
-    ode::CLS<T, ::ode::crafted::VarSD, ODECRAFT_VARIATIONAL_SYS(T), ::ode::SolverPolicy::RichVirtual,       \
-             ODECRAFT_VARIATIONAL_SOLVER(CLS, T)>
+#define ODECRAFT_VARIATIONAL_EVENT_IMPL(CLS, T)                                                                             \
+    ode::detail::EventSolverImpl<ODECRAFT_VARIATIONAL_SOLVER(CLS, T), T, ::ode::crafted::VarSD, ::ode::crafted::ChaoticEventSolver<T>>
 
-#define ODECRAFT_VARIATIONAL_BASE(CLS, T)                                                                   \
-    ::ode::BaseSolver<ODECRAFT_VARIATIONAL_SOLVER(CLS, T), T, ::ode::crafted::VarSD,                        \
-                      ODECRAFT_VARIATIONAL_SYS(T), ::ode::SolverPolicy::RichVirtual>
-
-#define ODECRAFT_VARIATIONAL_RICH(CLS, T)                                                                   \
-    ::ode::RichSolver<ODECRAFT_VARIATIONAL_SOLVER(CLS, T), T, ::ode::crafted::VarSD,                        \
-                      ODECRAFT_VARIATIONAL_SYS(T), ::ode::SolverPolicy::RichVirtual>
-
-#define ODECRAFT_VARIATIONAL_SET(SPEC, CLS, T)                                                              \
-    SPEC class ODECRAFT_VARIATIONAL_BASE(CLS, T);                                                           \
-    SPEC class ODECRAFT_VARIATIONAL_RICH(CLS, T);                                                           \
-    SPEC class ODECRAFT_VARIATIONAL_STEPPER(CLS, T);                                                        \
-    SPEC class ODECRAFT_VARIATIONAL_SOLVER(CLS, T);                                                         
+#define ODECRAFT_VARIATIONAL_SET(SPEC, CLS, T)                                                                                                   \
+    SPEC class ode::BaseSolver<ODECRAFT_VARIATIONAL_SOLVER(CLS, T), ODECRAFT_VARIATIONAL_ARGS(T)>;                                               \
+    SPEC class ode::CLS<ODECRAFT_VARIATIONAL_ARGS(T), ODECRAFT_VARIATIONAL_SOLVER(CLS, T)>;                                                      \
+    SPEC class ode::DynamicEventStepper<::ode::tags::CLS, ODECRAFT_VARIATIONAL_ARGS(T), ODECRAFT_VARIATIONAL_SOLVER(CLS, T)>;                    \
+    SPEC class ODECRAFT_VARIATIONAL_SOLVER(CLS, T);                                                                                              \
+    SPEC class ode::detail::OdeSolverImpl<ODECRAFT_VARIATIONAL_SOLVER(CLS, T), T, ::ode::crafted::VarSD, ::ode::crafted::ChaoticEventSolver<T>>; \
+    SPEC class ODECRAFT_VARIATIONAL_EVENT_IMPL(CLS, T);                                                                                          \
+    SPEC class ode::chaos::detail::ChaoticSolverImpl<T, ::ode::crafted::SD, ODECRAFT_VARIATIONAL_EVENT_IMPL(CLS, T)>;                            \
+    SPEC class ode::chaos::DerivedChaoticEventSolver<ODECRAFT_VARIATIONAL_SOLVER(CLS, T), T, ::ode::crafted::SD>;
 
 
 #define ODECRAFT_DECLARE_VARIATIONAL(T, CLS) ODECRAFT_VARIATIONAL_SET(extern template, CLS, T)

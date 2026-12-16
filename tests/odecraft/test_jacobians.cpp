@@ -11,7 +11,6 @@
 namespace odetest {
 namespace {
 
-using ode::SolverPolicy;
 
 template<typename SD, typename T>
 state_t<T, SD> sample_point(){
@@ -28,7 +27,7 @@ T sample_time(){
 template<typename SD, typename T, typename Problem>
 auto solver_of(Problem problem, double scale = default_scale){
     const auto q = sample_point<SD, T>();
-    return ode::getSolver<SD, SolverPolicy::Static>(tags::RK45{}, as_system<SD, T>(std::move(problem), q, T(scale)), sample_time<T>(), q,
+    return ode::getSolver<tags::RK45, T, SD>(as_system<SD, T>(std::move(problem), q, T(scale)), sample_time<T>(), q,
         uniform_like<SD, T>(q, T(1e-8)), uniform_like<SD, T>(q, T(1e-8)));
 }
 
@@ -152,7 +151,7 @@ TEMPLATE_TEST_CASE("The virtual interface computes the same Jacobians", "[jacobi
     using SD = StaticSize<2>;
     const auto q = sample_point<SD, T>();
     const auto tol = uniform_tolerances<SD, T>(q, T(1e-8));
-    ode::BoxedSolver<T, SD, ode::UtilPolicy::Virtual> solver = ode::make_vsolver<SD>(tags::RK45{}, as_system<SD, T>(Nonlinear{}, q), sample_time<T>(), q, tol.rtol, tol.atol);
+    ode::BoxedSolver<T, SD> solver = ode::make_stepper<tags::RK45, T, SD>(as_system<SD, T>(Nonlinear{}, q), sample_time<T>(), q, tol.rtol, tol.atol);
 
     auto J = make_jacmat<SD, T>(q);
     solver->get_jac(J, sample_time<T>(), q);

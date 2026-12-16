@@ -8,8 +8,8 @@
 #include <odecraft/Interpolation/MultiDim/NdInterpolator_impl.hpp>
 #include <odecraft/Interpolation/MultiDim/VectorFields/VectorFields_impl.hpp>
 #include <odecraft/Core/BaseSolver/BaseSolver_impl.hpp>
-#include <odecraft/Core/RichSolver/RichBase_impl.hpp>
 #include <odecraft/Steppers/Steppers_impl.hpp>
+#include <odecraft/Objectives/Dynamic/DynamicEventStepper_impl.hpp>
 #include <odecraft/DenseOde/OdeInt_impl.hpp>
 #include <odecraft/Interpolation/MultiDim/Scattered/Delaunay_impl.hpp>
 #include <odecraft/Interpolation/MultiDim/Scattered/ScatteredNdInterpolator_impl.hpp>

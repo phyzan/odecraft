@@ -46,15 +46,15 @@ using MyOde = GenericOdeSystem<T, SD, MyOdeRhs>;
 // Class that hardcodes the ODE system and the **two** objective functions,
 // and uses the StaticEventStepper to handle events.
 // Stepper is the tag of the stepper to build on, e.g. tags::RK45
-template<typename Stepper, typename T, typename SD, SolverPolicy SP = SolverPolicy::Static>
-class MySolver : public StaticEventStepper<Stepper, T, SD, MyOde<T, SD>, SP, Obj1<T>, Obj2<T>>{
+template<typename Stepper, typename T, typename SD>
+class MySolver : public StaticEventStepper<Stepper, T, SD, MyOde<T, SD>, Obj1<T>, Obj2<T>>{
 
 public:
 
-    using Base = StaticEventStepper<Stepper, T, SD, MyOde<T, SD>, SP, Obj1<T>, Obj2<T>>;
+    using Base = StaticEventStepper<Stepper, T, SD, MyOde<T, SD>, Obj1<T>, Obj2<T>>;
 
-    // Following the convention that the first argument of solvers is the ODE system, we pass MyOde as the first argument to the base class constructor.
-    // The rest of the arguments are forwarded to the base class constructor.
+    // A solver with events takes the events first, then the ODE system. We pass both to the base class constructor,
+    // and forward it the rest of the arguments.
     template<typename... Args>
     MySolver(
         // ------------- Main constructor -------------
@@ -119,7 +119,7 @@ int main(){
     {
         std::cout << "\n---------- Using getEventStepper with lambdas ----------" << std::endl;
 
-        auto solver = getEventStepper<tags::RK45, ode::SolverPolicy::Static, T, SD>(
+        auto solver = getEventStepper<tags::RK45, T, SD>(
             std::tuple{
                 ObjFunData{
                     // passing the lambda and ftol automatically deduces the template
@@ -170,7 +170,7 @@ int main(){
     {
         std::cout << "\n---------- Using SingleStaticEventStepper class ----------" << std::endl;
 
-        SingleStaticEventStepper<tags::RK45, T, SD, MyOde<T, SD>, ode::SolverPolicy::Static, Obj1<T>> solver(
+        SingleStaticEventStepper<tags::RK45, T, SD, MyOde<T, SD>, Obj1<T>> solver(
             ObjFunData{
                 .func=Obj1<T>{},
                 .ftol=T{0.0},
@@ -199,7 +199,7 @@ int main(){
     // or if maximum accuracy is desired, you can use the following constructor:
     {
         std::cout << "\n---------- Using SingleStaticEventStepper class with simpler constructor ----------" << std::endl;
-        SingleStaticEventStepper<tags::RK45, T, SD, MyOde<T, SD>, ode::SolverPolicy::Static, Obj1<T>> solver(
+        SingleStaticEventStepper<tags::RK45, T, SD, MyOde<T, SD>, Obj1<T>> solver(
             Obj1<T>{},
             0,
             MyOde<T, SD>{MyOdeRhs{}, q0},

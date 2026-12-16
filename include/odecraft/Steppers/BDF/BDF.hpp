@@ -2,7 +2,7 @@
 
 #include <cassert>
 
-#include <odecraft/Core/RichSolver/RichBase.hpp>
+#include <odecraft/Core/BaseSolver/BaseSolver.hpp>
 
 namespace ode{
 
@@ -62,12 +62,12 @@ void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, con
 } // namespace ode::detail
 
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
-class BDF : public detail::BaseDispatcher<GetDerived<BDF<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>{
+template<typename T, typename SD, typename OdeSys, typename Derived = void>
+class BDF : public BaseSolver<GetDerived<BDF<T, SD, OdeSys, Derived>, Derived>, T, SD, OdeSys>{
 
     ODECRAFT_DERIVED_STEPPER;
     
-    using Base = detail::BaseDispatcher<GetDerived<BDF<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>;
+    using Base = BaseSolver<GetDerived<BDF<T, SD, OdeSys, Derived>, Derived>, T, SD, OdeSys>;
     
 
 public:
@@ -80,7 +80,7 @@ public:
     static constexpr bool IS_IMPLICIT = true;
     static constexpr size_t NEWTON_MAXITER = 4;
 
-    BDF(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    BDF(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1);
 
     DEFAULT_RULE_OF_FOUR(BDF)
 

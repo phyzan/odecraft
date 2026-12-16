@@ -8,8 +8,9 @@
 namespace ode::crafted{
 
 template<typename T>
-BoxedChaoticSolver<T> make_variational_solver(
+BoxedChaoticEventSolver<T> make_variational_event_solver(
     Steppers::Id method,
+    EventList<T, VarState<T>> events,
     ode_t<T> ode,
     T t0,
     VarState<T> q0,
@@ -19,18 +20,17 @@ BoxedChaoticSolver<T> make_variational_solver(
     T min_step,
     T max_step,
     T stepsize,
-    int dir,
-    EventList<T, VarState<T>> events
+    int dir
 ){
-    return Steppers::from_stepper<BoxedChaoticSolver<T>>(method, [&]<typename S>(){
-        return ::ode::chaos::make_variational_solver<::ode::UtilPolicy::RichVirtual, SD>(
-            S{}, std::move(ode), std::move(t0), std::move(q0), std::move(period), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir, std::move(events));
+    return Steppers::from_stepper<BoxedChaoticEventSolver<T>>(method, [&]<typename S>(){
+        return ::ode::chaos::make_variational_event_solver<S, T, SD>(
+            std::move(events), std::move(ode), std::move(t0), std::move(q0), std::move(period), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir);
     });
 }
 
-#define ODECRAFT_INSTANTIATE_CHAOS_FACTORY(T)                           \
-    template BoxedChaoticSolver<T> make_variational_solver<T>(          \
-        Steppers::Id, ode_t<T>, T, VarState<T>, T, VarState<T>, VarState<T>, T, T, T, int, EventList<T, VarState<T>>);
+#define ODECRAFT_INSTANTIATE_CHAOS_FACTORY(T)                                   \
+    template BoxedChaoticEventSolver<T> make_variational_event_solver<T>(       \
+        Steppers::Id, EventList<T, VarState<T>>, ode_t<T>, T, VarState<T>, T, VarState<T>, VarState<T>, T, T, T, int);
 
 ODECRAFT_FOR_EACH_SCALAR(ODECRAFT_INSTANTIATE_CHAOS_FACTORY)
 

@@ -1,15 +1,15 @@
 #pragma once
 
-#include <odecraft/Core/RichSolver/RichBase.hpp>
+#include <odecraft/Core/BaseSolver/BaseSolver.hpp>
 
 namespace ode{
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
-class Euler : public detail::BaseDispatcher<GetDerived<Euler<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>{
+template<typename T, typename SD, typename OdeSys, typename Derived = void>
+class Euler : public BaseSolver<GetDerived<Euler<T, SD, OdeSys, Derived>, Derived>, T, SD, OdeSys>{
 
     ODECRAFT_DERIVED_STEPPER;
     
-    using Base = detail::BaseDispatcher<GetDerived<Euler<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>;
+    using Base = BaseSolver<GetDerived<Euler<T, SD, OdeSys, Derived>, Derived>, T, SD, OdeSys>;
 
 public:
     using State = state_t<T, SD>;
@@ -20,10 +20,10 @@ public:
     static constexpr bool IS_IMPLICIT = false;
 
     DEFAULT_RULE_OF_FOUR(Euler)
-    Euler(OdeSys ode, T t0, const State& q0, T stepsize, int dir=1, EventList<T, State> events = {});
+    Euler(OdeSys ode, T t0, const State& q0, T stepsize, int dir=1);
 
     // Constructor signature that follows the main constructor pattern
-    Euler(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    Euler(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1);
 
 protected:
 

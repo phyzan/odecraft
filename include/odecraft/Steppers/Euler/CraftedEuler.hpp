@@ -14,7 +14,7 @@ namespace ode::crafted{
 
 /// @brief First-order fixed-step stepper.
 template<typename T>
-using Euler = ::ode::Euler<T, SD, ode_t<T>, ::ode::SolverPolicy::RichVirtual>;
+using Euler = ::ode::DynamicEventStepper<::ode::tags::Euler, T, SD, ode_t<T>>;
 
 } // namespace ode::crafted
 

@@ -37,8 +37,9 @@ int main(){
     State<mpreal_t> scale = {mpreal_t{1}, mpreal_t{1}}; // the typical size of each coordinate
 
     // Now the integrator
-    BoxedRichSolver<mpreal_t> solver = make_rich_vsolver<mpreal_t>(
+    BoxedEventSolver<mpreal_t> solver = make_event_stepper<mpreal_t>(
         Steppers::id<tags::RK45>, // the compiled interface chooses the stepper at runtime
+        make_event_list<mpreal_t>(std::move(event)),
         define_ode<mpreal_t>(
             [](State<mpreal_t>& out, const mpreal_t& /*t*/, const State<mpreal_t>& q){
                 out[0] = q[1];
@@ -53,8 +54,7 @@ int main(){
         mpreal_t{0}, // min_step
         mpreal_t{0}, // max_step
         mpreal_t{0}, // first step
-        1, // direction
-        make_event_list<mpreal_t>(std::move(event))
+        1 // direction
     );
 
 

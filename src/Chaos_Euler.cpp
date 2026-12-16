@@ -1,13 +1,13 @@
 #include <odecraft/Chaos/CraftedChaos.hpp>
 
 // The implementations this unit instantiates. _impl.hpp files do not include one
-// another, so the translation unit names every layer: the CRTP bases, the stepper the
-// variational solver is built on, and the variational layer itself. Only this one
+// another, so the translation unit names every layer: the base of the stepper, the
+// stepper itself, the events on top of it, then the variational layer. Only this one
 // stepper is needed -- the other five are extern-declared in Chaos/CraftedChaos.hpp.
 #include <odecraft/Interpolation/Univariate/StateInterp_impl.hpp>
 #include <odecraft/Core/BaseSolver/BaseSolver_impl.hpp>
-#include <odecraft/Core/RichSolver/RichBase_impl.hpp>
 #include <odecraft/Steppers/Euler/Euler_impl.hpp>
+#include <odecraft/Objectives/Dynamic/DynamicEventStepper_impl.hpp>
 #include <odecraft/Chaos/VariationalSolvers_impl.hpp>
 
 // Variational Euler, for every scalar type. One unit per stepper: each one compiles the whole

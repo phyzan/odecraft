@@ -7,7 +7,6 @@
 namespace odetest {
 namespace {
 
-using ode::SolverPolicy;
 using ode::StepperStatus;
 
 /// @brief Runs body.template operator()<Stepper, SD>() for every stepper and kind of state, each in a section.
@@ -28,7 +27,7 @@ void for_each_stepper_and_kind(Body&& body){
 template<typename Stepper, typename SD, typename T>
 auto diverged_solver(int dir){
     const T t0 = 0;
-    auto solver = make_solver<Stepper, SD, SolverPolicy::RichStatic>(PoisonedOscillator{.t_fail = 0.5 * dir, .dir = dir}, t0, Oscillator::at<SD>(t0), dir);
+    auto solver = make_event_solver<Stepper, SD>({}, PoisonedOscillator{.t_fail = 0.5 * dir, .dir = dir}, t0, Oscillator::at<SD>(t0), dir);
     REQUIRE_FALSE(solver.advance_until(T(2 * dir)));
     return solver;
 }
@@ -45,7 +44,7 @@ struct Blowup {
 /// @brief A solver of q' = q^2, run into its singularity at t = 1.
 template<typename Stepper, typename SD, typename T>
 auto singular_solver(){
-    auto solver = make_solver<Stepper, SD, SolverPolicy::Static>(Blowup{}, T(0), make_state<SD, T>({1, 1}));
+    auto solver = make_solver<Stepper, SD>(Blowup{}, T(0), make_state<SD, T>({1, 1}));
     REQUIRE_FALSE(solver.advance_until(T(2)));
     return solver;
 }
@@ -55,7 +54,7 @@ template<typename SD, typename T>
 auto min_step_solver(){
     const auto q0 = make_state<SD, T>({2});
     const auto tols = uniform_tolerances<SD, T>(q0, T(1e-8));
-    auto solver = ode::getSolver<SD, SolverPolicy::Static>(tags::BDF{}, as_system<SD, T>(StiffDecay{}, q0), T(0), q0, tols.rtol, tols.atol, T(0.1), T(0), T(0.2));
+    auto solver = ode::getSolver<tags::BDF, T, SD>(as_system<SD, T>(StiffDecay{}, q0), T(0), q0, tols.rtol, tols.atol, T(0.1), T(0), T(0.2));
     REQUIRE_FALSE(solver.advance_until(T(5)));
     return solver;
 }
@@ -95,7 +94,7 @@ TEMPLATE_TEST_CASE("An exception of the Rhs leaves the solver stopped on its las
     for_each_stepper_and_kind([]<typename Stepper, typename SD>(){
         const auto q0 = Oscillator::at<SD>(T(0));
         const auto tols = uniform_tolerances<SD, T>(q0, T(1e-3));
-        auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{},
+        auto solver = ode::getSolver<Stepper, T, SD>(
             ode::define_ode_system<T, SD>([](rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q){
                 if (t > T(0.5)){
                     throw std::domain_error("past the domain of the Rhs");

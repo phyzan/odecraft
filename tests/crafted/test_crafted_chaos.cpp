@@ -1,6 +1,6 @@
 // Variational solvers of the compiled interface: the largest Lyapunov exponent of a linear
 // saddle, known exactly, with every compiled stepper, forward and backward, through
-// make_variational_solver, the chaotic solver interface and the variational driver.
+// make_variational_event_solver, the chaotic solver interface and the variational driver.
 
 #include <cmath>
 #include <memory>
@@ -33,22 +33,22 @@ double lyapunov_accuracy(const Settings<T>& s){
 
 /// @brief A variational solver of the saddle with the settings the tests give a stepper.
 template<typename T>
-BoxedChaoticSolver<T> saddle_solver(const std::string& stepper, int dir, const VarState<T>& q0, bool with_jacobian = true){
+BoxedChaoticEventSolver<T> saddle_solver(const std::string& stepper, int dir, const VarState<T>& q0, bool with_jacobian = true){
     const Steppers::Id id = Steppers::getID(stepper);
     const Settings<T> s = settings_of<T>(id);
-    return make_variational_solver<T>(id, saddle::system<T>(with_jacobian), T(0), q0, T(0.5), var_tolerance(s.rtol), var_tolerance(s.atol),
+    return make_variational_event_solver<T>(id, {}, saddle::system<T>(with_jacobian), T(0), q0, T(0.5), var_tolerance(s.rtol), var_tolerance(s.atol),
         T(0), T(0), s.stepsize, dir);
 }
 
 
-TEMPLATE_TEST_CASE("make_variational_solver gives the exact Lyapunov exponent of a saddle", "[crafted][chaos][lyapunov]", ODECRAFT_CRAFTED_SCALARS){
+TEMPLATE_TEST_CASE("make_variational_event_solver gives the exact Lyapunov exponent of a saddle", "[crafted][chaos][lyapunov]", ODECRAFT_CRAFTED_SCALARS){
     using T = TestType;
     for (const std::string& name : stepper_names){
         DYNAMIC_SECTION(name){
             const double bound = lyapunov_accuracy(settings_of<T>(Steppers::getID(name)));
             for (int dir : {1, -1}){
                 CAPTURE(dir);
-                BoxedChaoticSolver<T> solver = saddle_solver<T>(name, dir, saddle_start(T(0.6), T(0.8)));
+                BoxedChaoticEventSolver<T> solver = saddle_solver<T>(name, dir, saddle_start(T(0.6), T(0.8)));
                 CHECK(solver->get_method() == name);
                 REQUIRE(solver->do_advance_until(T(3 * dir)));
                 CHECK(solver->get_elapsed_time() == T(3 * dir));
@@ -66,7 +66,7 @@ TEMPLATE_TEST_CASE("Without a Jacobian a compiled variational solver differences
     for (const std::string name : {"RK45", "BDF"}){
         DYNAMIC_SECTION(name){
             const double bound = lyapunov_accuracy(settings_of<T>(Steppers::getID(name))) + differencing;
-            BoxedChaoticSolver<T> solver = saddle_solver<T>(name, 1, saddle_start(T(0.6), T(0.8)), false);
+            BoxedChaoticEventSolver<T> solver = saddle_solver<T>(name, 1, saddle_start(T(0.6), T(0.8)), false);
             REQUIRE(solver->do_advance_until(T(3)));
             CHECK_THAT(abs_error(solver->get_lyapunov_exponent(), saddle::lyapunov_exponent(T(3), T(0.6), T(0.8))), IsAtMost(bound));
         }
@@ -75,12 +75,12 @@ TEMPLATE_TEST_CASE("Without a Jacobian a compiled variational solver differences
 
 TEMPLATE_TEST_CASE("A chaotic solver reports how its deviation grows", "[crafted][chaos][virtual]", ODECRAFT_CRAFTED_SCALARS){
     using T = TestType;
-    STATIC_REQUIRE(std::is_base_of_v<ode::OdeRichSolver<T, VarSD>, ChaoticSolver<T>>);
-    STATIC_REQUIRE(std::is_same_v<BoxedChaoticSolver<T>, pbox::Box<ChaoticSolver<T>>>);
+    STATIC_REQUIRE(std::is_base_of_v<ode::OdeEventSolver<T, VarSD>, ChaoticEventSolver<T>>);
+    STATIC_REQUIRE(std::is_same_v<BoxedChaoticEventSolver<T>, pbox::Box<ChaoticEventSolver<T>>>);
     const double bound = lyapunov_accuracy(settings<tags::RK45, T>());
 
     // Along the unstable direction the deviation grows by e per unit of time
-    BoxedChaoticSolver<T> solver = saddle_solver<T>("RK45", 1, saddle_start(T(1), T(0)));
+    BoxedChaoticEventSolver<T> solver = saddle_solver<T>("RK45", 1, saddle_start(T(1), T(0)));
     CHECK(solver->get_period() == T(0.5));
     CHECK(solver->get_lyapunov_exponent() == T(0));
     REQUIRE(solver->do_advance_until(T(0.75)));
@@ -90,13 +90,13 @@ TEMPLATE_TEST_CASE("A chaotic solver reports how its deviation grows", "[crafted
     CHECK_THAT(abs_error(solver->get_kick(), T(1)), IsAtMost(bound));
     CHECK_THAT(abs_error(solver->get_lyapunov_exponent(), T(1)), IsAtMost(bound));
 
-    // It is a rich solver of the augmented state too, and a clone of one carries the estimate along
+    // It is a solver of the augmented state too, and a clone of one carries the estimate along
     const VarState<T> q = current_vector(*solver);
     CHECK_THAT(abs_error(T(q.main[0]), T(exp(T(0.75)))), IsAtMost(bound));
     auto copy = solver->clone();
     REQUIRE(solver->do_advance_until(T(2)));
     REQUIRE(copy->do_advance_until(T(2)));
-    const auto* chaotic_copy = dynamic_cast<const ChaoticSolver<T>*>(copy.get());
+    const auto* chaotic_copy = dynamic_cast<const ChaoticEventSolver<T>*>(copy.get());
     REQUIRE(chaotic_copy != nullptr);
     CHECK(chaotic_copy->get_lyapunov_exponent() == solver->get_lyapunov_exponent());
 }

@@ -8,7 +8,6 @@
 namespace odetest {
 namespace {
 
-using ode::SolverPolicy;
 
 /// @brief Integrates the oscillator from t0 over 10 time units in direction `dir`, checking the
 /// solution against the exact one at a few times along the way, each landed on exactly.
@@ -17,7 +16,7 @@ void check_follows_exact_solution(int dir){
     CAPTURE(dir);
     const Settings<T> s = settings<Stepper, T>();
     const T t0 = T(0.5);
-    auto solver = make_solver<Stepper, SD, SolverPolicy::Static>(Oscillator{}, t0, Oscillator::at<SD>(t0), dir);
+    auto solver = make_solver<Stepper, SD>(Oscillator{}, t0, Oscillator::at<SD>(t0), dir);
 
     for (double elapsed : {0.25, 1.0, 3.7, 10.0}){
         const T t = t0 + T(elapsed * dir);
@@ -46,7 +45,7 @@ TEMPLATE_TEST_CASE("Every stepper follows the exact solution forward and backwar
 template<typename Stepper, typename T>
 double fixed_step_error(const T& h, const T& t_end){
     using SD = StaticSize<2>;
-    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, as_system<SD, T>(Oscillator{}, Oscillator::at<SD>(T(0))), T(0), Oscillator::at<SD>(T(0)),
+    auto solver = ode::getSolver<Stepper, T, SD>(as_system<SD, T>(Oscillator{}, Oscillator::at<SD>(T(0))), T(0), Oscillator::at<SD>(T(0)),
         make_state<SD, T>({0, 0}), make_state<SD, T>({0, 0}), T(0), T(0), h);
     REQUIRE(solver.advance_until(t_end));
     return max_error<SD>(current_state(solver), Oscillator::at<SD>(t_end)).value;
@@ -80,7 +79,7 @@ template<typename Stepper, typename T>
 Magnitude adaptive_error(double tol){
     using SD = StaticSize<2>;
     const auto tols = uniform_tolerances<SD, T>(Oscillator::at<SD>(T(0)), T(tol));
-    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, as_system<SD, T>(Oscillator{}, Oscillator::at<SD>(T(0))), T(0), Oscillator::at<SD>(T(0)), tols.rtol, tols.atol);
+    auto solver = ode::getSolver<Stepper, T, SD>(as_system<SD, T>(Oscillator{}, Oscillator::at<SD>(T(0))), T(0), Oscillator::at<SD>(T(0)), tols.rtol, tols.atol);
     Magnitude err{0};
     REQUIRE(solver.advance_until(T(5), [&err](const T& t, const auto& q, const T*){
         err = worst(max_error<SD>(q, Oscillator::at<SD>(t)), err);
@@ -123,7 +122,7 @@ void check_full_precision_step(){
 
     // The tolerance is loose enough for the first step to be accepted at size h
     const auto loose = uniform_tolerances<SD, T>(Oscillator::at<SD>(T(0)), T(1));
-    auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{}, as_system<SD, T>(Oscillator{}, Oscillator::at<SD>(T(0))), T(0), Oscillator::at<SD>(T(0)), loose.rtol, loose.atol, T(0), T(0), h);
+    auto solver = ode::getSolver<Stepper, T, SD>(as_system<SD, T>(Oscillator{}, Oscillator::at<SD>(T(0))), T(0), Oscillator::at<SD>(T(0)), loose.rtol, loose.atol, T(0), T(0), h);
     REQUIRE(solver.advance());
     REQUIRE(solver.t() == h);
 
@@ -160,7 +159,7 @@ void check_bdf_on_stiff_problem(size_t max_steps){
     using SD = StaticSize<1>;
     const auto q0 = make_state<SD, T>({1});
     const auto tols = uniform_tolerances<SD, T>(q0, T(1e-6));
-    auto bdf = ode::getSolver<SD, SolverPolicy::Static>(tags::BDF{}, as_system<SD, T>(Problem{}, q0), T(0), q0, tols.rtol, tols.atol);
+    auto bdf = ode::getSolver<tags::BDF, T, SD>(as_system<SD, T>(Problem{}, q0), T(0), q0, tols.rtol, tols.atol);
 
     REQUIRE(bdf.advance_until(T(10)));
     const T exact = cos(T(10));
@@ -174,7 +173,7 @@ TEMPLATE_TEST_CASE("BDF solves a stiff problem in far fewer steps than an explic
     const auto tols = uniform_tolerances<SD, T>(make_state<SD, T>({1}), T(1e-6));
 
     // Stability alone holds RK45 to |h| < 3.3/|lambda| there, whatever the tolerance
-    auto rk45 = ode::getSolver<SD, SolverPolicy::Static>(tags::RK45{}, as_system<SD, T>(StiffDecay{}, make_state<SD, T>({1})), T(0), make_state<SD, T>({1}), tols.rtol, tols.atol);
+    auto rk45 = ode::getSolver<tags::RK45, T, SD>(as_system<SD, T>(StiffDecay{}, make_state<SD, T>({1})), T(0), make_state<SD, T>({1}), tols.rtol, tols.atol);
     REQUIRE(rk45.advance_until(T(10)));
     const size_t explicit_steps = rk45.step_count();
     CHECK(explicit_steps > 3000);
@@ -201,22 +200,21 @@ TEMPLATE_TEST_CASE("Every stepper reports its name and its nature", "[steppers]"
 
     for_each_type<AllSteppers>([&]<typename Stepper>(){
         DYNAMIC_SECTION(Stepper::name){
-            const auto solver = make_solver<Stepper, SD, SolverPolicy::Static>(Oscillator{}, T(0), q0);
+            const auto solver = make_solver<Stepper, SD>(Oscillator{}, T(0), q0);
             CHECK(solver.method() == Stepper::name);
-            CHECK(solver.get_method() == Stepper::name);
             CHECK(ode::Steppers::getName(ode::Steppers::getID(Stepper::name)) == Stepper::name);
         }
     });
 
     using Ode = decltype(as_system<SD, T>(PlainOscillator<T, SD>{}, q0));
-    STATIC_REQUIRE(ode::BDF<T, SD, Ode, SolverPolicy::Static>::IS_IMPLICIT);
-    STATIC_REQUIRE_FALSE(ode::RK45<T, SD, Ode, SolverPolicy::Static>::IS_IMPLICIT);
-    STATIC_REQUIRE(ode::Euler<T, SD, Ode, SolverPolicy::Static>::ERR_EST_ORDER == 1);
-    STATIC_REQUIRE(ode::RK4<T, SD, Ode, SolverPolicy::Static>::ERR_EST_ORDER == 4);
-    STATIC_REQUIRE(ode::RK23<T, SD, Ode, SolverPolicy::Static>::ERR_EST_ORDER == 2);
-    STATIC_REQUIRE(ode::RK45<T, SD, Ode, SolverPolicy::Static>::ERR_EST_ORDER == 4);
-    STATIC_REQUIRE(ode::DOP853<T, SD, Ode, SolverPolicy::Static>::ERR_EST_ORDER == 7);
-    STATIC_REQUIRE(std::is_same_v<typename ode::RK45<T, SD, Ode, SolverPolicy::Static>::State, state_t<T, SD>>);
+    STATIC_REQUIRE(ode::BDF<T, SD, Ode>::IS_IMPLICIT);
+    STATIC_REQUIRE_FALSE(ode::RK45<T, SD, Ode>::IS_IMPLICIT);
+    STATIC_REQUIRE(ode::Euler<T, SD, Ode>::ERR_EST_ORDER == 1);
+    STATIC_REQUIRE(ode::RK4<T, SD, Ode>::ERR_EST_ORDER == 4);
+    STATIC_REQUIRE(ode::RK23<T, SD, Ode>::ERR_EST_ORDER == 2);
+    STATIC_REQUIRE(ode::RK45<T, SD, Ode>::ERR_EST_ORDER == 4);
+    STATIC_REQUIRE(ode::DOP853<T, SD, Ode>::ERR_EST_ORDER == 7);
+    STATIC_REQUIRE(std::is_same_v<typename ode::RK45<T, SD, Ode>::State, state_t<T, SD>>);
 }
 
 
@@ -224,7 +222,7 @@ TEMPLATE_TEST_CASE("Euler can be built from its step alone", "[steppers][euler]"
     using T = TestType;
     using SD = StaticSize<2>;
     const auto q0 = Oscillator::at<SD>(T(0));
-    using Euler = ode::Euler<T, SD, decltype(as_system<SD, T>(Oscillator{}, q0)), SolverPolicy::Static>;
+    using Euler = ode::Euler<T, SD, decltype(as_system<SD, T>(Oscillator{}, q0))>;
     const T h = T(1e-3);
 
     Euler short_form(as_system<SD, T>(Oscillator{}, q0), T(0), q0, h);

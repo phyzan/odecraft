@@ -4,8 +4,9 @@
 namespace ode::crafted{
 
 template<typename T>
-BoxedRichSolver<T> make_rich_vsolver(
+BoxedEventSolver<T> make_event_stepper(
     Steppers::Id method,
+    EventList<T> events,
     ode_t<T> ode,
     T t0,
     State<T> q0,
@@ -14,16 +15,15 @@ BoxedRichSolver<T> make_rich_vsolver(
     T min_step,
     T max_step,
     T stepsize,
-    int dir,
-    EventList<T> events
+    int dir
 ){
-    return Steppers::make<UtilPolicy::RichVirtual, SD>(method, std::move(ode), std::move(t0), std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir, std::move(events));
+    return Steppers::make_event_stepper<T, SD>(method, std::move(events), std::move(ode), std::move(t0), std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir);
 }
 
 
 #define ODECRAFT_INSTANTIATE_SOLVER_FACTORY(T)                                  \
-    template BoxedRichSolver<T> make_rich_vsolver<T>(                           \
-        Steppers::Id, ode_t<T>, T, State<T>, State<T>, State<T>, T, T, T, int, EventList<T>);
+    template BoxedEventSolver<T> make_event_stepper<T>(                         \
+        Steppers::Id, EventList<T>, ode_t<T>, T, State<T>, State<T>, State<T>, T, T, T, int);
 
 ODECRAFT_FOR_EACH_SCALAR(ODECRAFT_INSTANTIATE_SOLVER_FACTORY)
 

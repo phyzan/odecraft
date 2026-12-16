@@ -1,7 +1,7 @@
 #pragma once
 
 /**
- * @file events.hpp
+ * @file Events.hpp
  * @brief Event detection system for ODE integration.
  *
  * This file defines the event detection infrastructure used during ODE solving.
@@ -9,13 +9,11 @@
  * function crosses zero. Events also support masking (state transformation at trigger).
  *
  * Class hierarchy:
- * - Event<T>: Abstract interface for all events
+ * - Event<T, State>: Abstract interface for all events
  * - EventBase<Derived, ...>: CRTP base with common implementation
- *   - PreciseEvent<T>: Zero-crossing detection with bisection
- *   - PeriodicEvent<T>: Fixed-interval temporal events
- * - ObjectOwningEvent<EventType, ObjType>: Wrapper owning user data
- * - EventCollection<T>: Container managing multiple events
- * - EventView<T>: View into detected events at a time point
+ *   - PreciseEvent<T, State, ...>: Zero-crossing detection with bisection
+ *   - PeriodicEvent<T, State, ...>: Fixed-interval temporal events
+ * - EventCollection<T, State>: Container managing multiple events
  */
 
 #include <odecraft/Toolkit/Scratch.hpp>
@@ -44,18 +42,6 @@ struct EventOptions{
     bool terminate=false;
     int period=1;
 };
-
-
-enum class EventPolicy : uint8_t {
-    Static,
-    Virtual,
-};
-
-namespace detail{
-
-struct EventStaticBase{};
-
-} // namespace ode::detail
 
 
 /**
@@ -141,12 +127,9 @@ public:
 };
 
 
-/**
- * @brief The base of EventBase: it derives from the interface an event is reached through (Event,
- * or an empty class for the static policy), and holds the default of locate_impl.
- */
-template<typename T, typename State, EventPolicy EP>
-class EventHook : public std::conditional_t<(EP == EventPolicy::Virtual), Event<T, State>, detail::EventStaticBase>{
+/// @brief The base of EventBase: it derives from the Event interface, and holds the default of locate_impl.
+template<typename T, typename State>
+class EventHook : public Event<T, State>{
 
 protected:
 
@@ -183,21 +166,21 @@ protected:
  * @tparam Derived The derived event class (CRTP pattern).
  * @tparam T       Scalar type for computations.
  */
-template<typename Derived, EventPolicy EP, typename T, typename State, typename MaskFunc>
-class EventBase : public EventHook<T, State, EP>{
+template<typename Derived, typename T, typename State, typename MaskFunc>
+class EventBase : public EventHook<T, State>{
 
 public:
 
     // ------------------------------ ACCESSORS -----------------------------------
 
     /// @brief Get the event name.
-    const std::string&      name() const;
+    const std::string&      name() const override;
 
     /// @brief Check if this event has a mask function.
-    bool                    is_masked() const;
+    bool                    is_masked() const override;
 
     /// @brief Check if the mask is delayed (showing original state until mask is applied).
-    bool                    mask_delayed() const;
+    bool                    mask_delayed() const override;
 
     /**
      * @brief Apply the mask transformation to a state.
@@ -207,19 +190,19 @@ public:
      * @param q input state
      * @throws std::runtime_error if the event has no mask
      */
-    void                    apply_mask(State& out, const T& t, const State& q) const;
+    void                    apply_mask(State& out, const T& t, const State& q) const override;
 
     /// @brief Get the trigger count.
-    size_t                  counter() const;
+    size_t                  counter() const override;
 
     /// @brief Clone this event.
-    std::unique_ptr<Event<T, State>> clone() const;
+    std::unique_ptr<Event<T, State>> clone() const override;
 
     /// @brief Get the integration direction.
-    int                     direction() const;
+    int                     direction() const override;
 
     /// @brief Check if event was located in last detection pass.
-    bool                    is_located() const;
+    bool                    is_located() const override;
 
     /// @brief Get the integration start time.
     const T&                t_start() const;
@@ -234,7 +217,7 @@ public:
      * @param direction Detection direction (+/- 1)
      * @throws std::domain_error if the direction is not 1 or -1
      */
-    void                    setup(T t_start, const State& state, int direction);
+    void                    setup(T t_start, const State& state, int direction) override;
 
     /// @brief Attempt to locate event in an interval. `f(State& out, T t) -> void`fills the state at time t.
     template<isStateInterp<T, State> Callable>
@@ -251,17 +234,15 @@ public:
         const T& t_new,
         const State& q_old,
         const State& q_new,
-        const interp_t<T, State>& interp);
+        const interp_t<T, State>& interp) override;
 
     /// @brief Register the event after location.
-    bool                    lock();
+    bool                    lock() override;
 
     /// @brief Reset to initial state.
-    void                    reset(int direction = 0);
+    void                    reset(int direction = 0) override;
 
 protected:
-
-    using Main = EventBase<Derived, EP, T, State, MaskFunc>;
 
     /**
      * @brief Construct an unmasked event. Only available when there is no mask type to supply.
@@ -319,10 +300,10 @@ private:
  * @tparam T       Scalar type for computations.
  * @tparam Derived Optional derived class for further CRTP extension.
  */
-template<typename T, typename State, isObjFun<T, State> Target, typename MaskFunc = std::nullptr_t, EventPolicy EP = EventPolicy::Virtual, typename Derived = void>
-class PreciseEvent : public EventBase<GetDerived<PreciseEvent<T, State, Target, MaskFunc, EP, Derived>, Derived>, EP, T, State, MaskFunc>{
+template<typename T, typename State, isObjFun<T, State> Target, typename MaskFunc = std::nullptr_t, typename Derived = void>
+class PreciseEvent : public EventBase<GetDerived<PreciseEvent<T, State, Target, MaskFunc, Derived>, Derived>, T, State, MaskFunc>{
 
-    using Base = EventBase<GetDerived<PreciseEvent<T, State, Target, MaskFunc, EP, Derived>, Derived>, EP, T, State, MaskFunc>;
+    using Base = EventBase<GetDerived<PreciseEvent<T, State, Target, MaskFunc, Derived>, Derived>, T, State, MaskFunc>;
     friend Base;
 
 public:
@@ -392,10 +373,10 @@ protected:
  * @tparam T       Scalar type for computations.
  * @tparam Derived Optional derived class for further CRTP extension.
  */
-template<typename T, typename State, typename MaskFunc = std::nullptr_t, EventPolicy EP = EventPolicy::Virtual, typename Derived = void>
-class PeriodicEvent : public EventBase<GetDerived<PeriodicEvent<T, State, MaskFunc, EP, Derived>, Derived>, EP, T, State, MaskFunc>{
+template<typename T, typename State, typename MaskFunc = std::nullptr_t, typename Derived = void>
+class PeriodicEvent : public EventBase<GetDerived<PeriodicEvent<T, State, MaskFunc, Derived>, Derived>, T, State, MaskFunc>{
 
-    using Base = EventBase<GetDerived<PeriodicEvent<T, State, MaskFunc, EP, Derived>, Derived>, EP, T, State, MaskFunc>;
+    using Base = EventBase<GetDerived<PeriodicEvent<T, State, MaskFunc, Derived>, Derived>, T, State, MaskFunc>;
     friend Base;
 
 public:
@@ -559,12 +540,12 @@ struct EventState{
 
 template<typename T, typename State, isObjFun<T, State> Target>
 inline BoxedEvent<T, State> make_precise_event(std::string name, Target obj_fun, T event_tol=1e-20, int dir=0){
-    return pbox::make_box<PreciseEvent<T, State, Target, std::nullptr_t, EventPolicy::Virtual>>(std::move(name), std::move(obj_fun), std::move(event_tol), dir);
+    return pbox::make_box<PreciseEvent<T, State, Target>>(std::move(name), std::move(obj_fun), std::move(event_tol), dir);
 }
 
 template<typename T, typename State, isObjFun<T, State> Target, isMaskFunc<T, State> MaskFunc>
 inline BoxedEvent<T, State> make_precise_event(std::string name, Target obj_fun, T event_tol, int dir, MaskFunc mask, bool delay_mask=false){
-    return pbox::make_box<PreciseEvent<T, State, Target, MaskFunc, EventPolicy::Virtual>>(
+    return pbox::make_box<PreciseEvent<T, State, Target, MaskFunc>>(
         std::move(name),
         std::move(obj_fun),
         std::move(event_tol),

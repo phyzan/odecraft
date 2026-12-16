@@ -66,9 +66,9 @@ void bdf_interp(state_t<T, SD>& result, const T& t, const T& t2, const T& h, con
 } // namespace ode::detail
 
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-BDF<T, SD, OdeSys, SP, Derived>::BDF(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events)
-    : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), min_step, max_step, stepsize, dir, std::move(events)),
+template<typename T, typename SD, typename OdeSys, typename Derived>
+BDF<T, SD, OdeSys, Derived>::BDF(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir)
+    : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), min_step, max_step, stepsize, dir),
       J_(jacmat_like<T, SD>(q0)), A_(J_),
       ypred_scratch_(q0), dy_scratch_(q0), psi_scratch_(rhs_like<T, SD>(q0)), d_scratch_(rhs_like<T, SD>(q0)), ydot_scratch_(rhs_like<T, SD>(q0)), scale_scratch_(this->atol()) {
 
@@ -113,8 +113,8 @@ BDF<T, SD, OdeSys, SP, Derived>::BDF(OdeSys ode, T t0, State q0, RealState rtol,
     }
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeSys, SP, Derived>::ReAdjust(const State& new_vector) {
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void BDF<T, SD, OdeSys, Derived>::ReAdjust(const State& new_vector) {
     using S = value_t<T, SD>;
     Base::ReAdjust(new_vector);
     for (Differences& D : D_){
@@ -137,8 +137,8 @@ void BDF<T, SD, OdeSys, SP, Derived>::ReAdjust(const State& new_vector) {
     idx_D_ = 0;
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-bool BDF<T, SD, OdeSys, SP, Derived>::ValidateICs(const T& t0, const State& q0) const{
+template<typename T, typename SD, typename OdeSys, typename Derived>
+bool BDF<T, SD, OdeSys, Derived>::ValidateICs(const T& t0, const State& q0) const{
     if (!Base::ValidateICs(t0, q0)){
         return false;
     }
@@ -149,14 +149,14 @@ bool BDF<T, SD, OdeSys, SP, Derived>::ValidateICs(const T& t0, const State& q0) 
 }
 
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeSys, SP, Derived>::Reset(){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void BDF<T, SD, OdeSys, Derived>::Reset(){
     Base::Reset();
     this->reset_impl_alone();
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeSys, SP, Derived>::reset_impl_alone(){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void BDF<T, SD, OdeSys, Derived>::reset_impl_alone(){
     // Only runs right after the base has been reset to the initial conditions,
     // so stepsize() is still the initial step size.
     using S = value_t<T, SD>;
@@ -184,8 +184,8 @@ void BDF<T, SD, OdeSys, SP, Derived>::reset_impl_alone(){
     idx_D_ = 0;
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-StepResult BDF<T, SD, OdeSys, SP, Derived>::adapt_impl(T& t_out, T& habs_out, State& q_out, const T& t, const T& stepsize, const State& q_in){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+StepResult BDF<T, SD, OdeSys, Derived>::adapt_impl(T& t_out, T& habs_out, State& q_out, const T& t, const T& stepsize, const State& q_in){
     using S = value_t<T, SD>;
 
     T safety, best_factor, factor, c, error_norm;
@@ -365,16 +365,16 @@ StepResult BDF<T, SD, OdeSys, SP, Derived>::adapt_impl(T& t_out, T& habs_out, St
 }
 
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-auto BDF<T, SD, OdeSys, SP, Derived>::local_interp_impl() const{
+template<typename T, typename SD, typename OdeSys, typename Derived>
+auto BDF<T, SD, OdeSys, Derived>::local_interp_impl() const{
     return make_light_functor([](State& out, const T& t, const Differences& D, const T& t2, const T& habs, int d, size_t order){
         return detail::bdf_interp<T, SD>(out, t, t2, habs*d, D, order);
     },
     D_[idx_D_], this->t_new(), this->stepsize(), this->direction(), this->order_);
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-detail::NewtConv BDF<T, SD, OdeSys, SP, Derived>::solve_bdf_system(State& y, const State& y_pred, RhsState& d, RhsState& work, const T& t_new, const T& c, const RhsState& psi, const RealState& scale){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+detail::NewtConv BDF<T, SD, OdeSys, Derived>::solve_bdf_system(State& y, const State& y_pred, RhsState& d, RhsState& work, const T& t_new, const T& c, const RhsState& psi, const RealState& scale){
     using S = value_t<T, SD>;
     for_each<typename SD::rhs_dtor>([](S& d_i){
         d_i = 0;
@@ -428,8 +428,8 @@ detail::NewtConv BDF<T, SD, OdeSys, SP, Derived>::solve_bdf_system(State& y, con
 
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeSys, SP, Derived>::change_D(const T& factor){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void BDF<T, SD, OdeSys, Derived>::change_D(const T& factor){
     using S = value_t<T, SD>;
     const size_t n = order_+1;
     detail::compute_R(R_, order_, factor);
@@ -464,8 +464,8 @@ void BDF<T, SD, OdeSys, SP, Derived>::change_D(const T& factor){
     n_eq_steps_ = 0;
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeSys, SP, Derived>::set_prediction(State& y) const{
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void BDF<T, SD, OdeSys, Derived>::set_prediction(State& y) const{
     using S = value_t<T, SD>;
     const Differences& D = D_[idx_D_];
 
@@ -483,8 +483,8 @@ void BDF<T, SD, OdeSys, SP, Derived>::set_prediction(State& y) const{
     }
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-void BDF<T, SD, OdeSys, SP, Derived>::set_psi(RhsState& psi) const{
+template<typename T, typename SD, typename OdeSys, typename Derived>
+void BDF<T, SD, OdeSys, Derived>::set_psi(RhsState& psi) const{
     using S = value_t<T, SD>;
     const Differences& D = D_[idx_D_];
     const cache_t<T> a = coefs_.ALPHA[order_];

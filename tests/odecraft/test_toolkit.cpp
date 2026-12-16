@@ -317,7 +317,7 @@ TEST_CASE("Each kind of ode system carries its Jacobian policy", "[toolkit][conc
     STATIC_REQUIRE(NullableNonlinear<T, SD>::hasNullableJac);
 
     // A solver holds its system as given
-    STATIC_REQUIRE(std::is_same_v<system_of<ode::RK45<T, SD, GenericSys, ode::SolverPolicy::Static>>, GenericSys>);
+    STATIC_REQUIRE(std::is_same_v<system_of<ode::RK45<T, SD, GenericSys>>, GenericSys>);
 
     STATIC_REQUIRE(ode::traits::isOdeSystem<ApproxSys, T, SD>);
     STATIC_REQUIRE(ode::traits::isOdeSystem<GenericSys, T, SD>);
@@ -415,7 +415,7 @@ TEST_CASE("A system of the user's own is integrated like the ready-made ones", "
                 STATIC_REQUIRE(ode::traits::isOdeSystem<std::remove_cvref_t<decltype(system)>, T, SD>);
                 const auto tol = uniform_tolerances<SD, T>(q0, T(1e-9));
                 // The virtual interface reaches the Jacobian too, by the system and by explicit steps
-                const auto solver = ode::make_vsolver<SD>(tags::RK45{}, system, T(0), q0, tol.rtol, tol.atol);
+                const auto solver = ode::make_stepper<tags::RK45, T, SD>(system, T(0), q0, tol.rtol, tol.atol);
                 REQUIRE(solver->do_advance_until(T(1)));
                 CHECK_THAT(max_error<SD>(solver->get_new_vector(), Oscillator::at<SD>(solver->get_new_time())), IsAtMost(1e-6));
                 auto J = J_exact;

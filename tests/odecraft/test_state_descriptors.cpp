@@ -11,7 +11,6 @@
 namespace odetest {
 namespace {
 
-using ode::SolverPolicy;
 using ode::contracts::TensorDescriptor;
 using ndspan::Layout;
 
@@ -236,7 +235,7 @@ TEMPLATE_TEST_CASE("Steppers integrate multi-dimensional states of any layout", 
         DYNAMIC_SECTION(kind_name<SD> << (column_major ? " in column-major layout" : "")){
             for_each_type<AllSteppers>([]<typename Stepper>(){
                 DYNAMIC_SECTION(Stepper::name){
-                    auto solver = make_solver<Stepper, SD, SolverPolicy::Static>(TwoOscillators{}, T(0), two_oscillators_ics<SD, T>());
+                    auto solver = make_solver<Stepper, SD>(TwoOscillators{}, T(0), two_oscillators_ics<SD, T>());
                     REQUIRE(solver.advance_until(T(2)));
 
                     const auto q = current_state(solver);
@@ -265,7 +264,7 @@ TEMPLATE_TEST_CASE("A descriptor seen through the contract template drives every
 
     for_each_type<AllSteppers>([]<typename Stepper>(){
         DYNAMIC_SECTION(Stepper::name){
-            auto solver = make_solver<Stepper, SD, SolverPolicy::Static>(Oscillator{}, T(0), Oscillator::at<SD>(T(0)));
+            auto solver = make_solver<Stepper, SD>(Oscillator{}, T(0), Oscillator::at<SD>(T(0)));
             REQUIRE(solver.advance_until(T(3)));
             CHECK_THAT(max_error<SD>(current_state(solver), Oscillator::at<SD>(T(3))), IsAtMost(settings<Stepper, T>().error));
         }
@@ -287,8 +286,8 @@ TEMPLATE_TEST_CASE("States and rhs-states of distinct types drive every stepper"
                     const auto doubling = [](State& out, const T& /*t*/, const State& q){
                         ode::for_each<typename SD::state_dtor>([](T& out_i, const T& q_i){ out_i = 2*q_i; }, out, q);
                     };
-                    auto solver = make_solver<Stepper, SD>(Oscillator{}, T(0), Oscillator::at<SD>(T(0)), 1,
-                        ode::make_event_list<T, State>(ode::make_periodic_event<T, State>("double", T(2), doubling)));
+                    auto solver = make_event_solver<Stepper, SD>(ode::make_event_list<T, State>(ode::make_periodic_event<T, State>("double", T(2), doubling)),
+                        Oscillator{}, T(0), Oscillator::at<SD>(T(0)));
                     const auto dense = solver.interpolate_until(T(3));
                     State doubled = Oscillator::at<SD>(T(3));
                     doubling(doubled, T(3), Oscillator::at<SD>(T(3)));

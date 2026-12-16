@@ -1,10 +1,10 @@
 #pragma once
 
+#include <odecraft/Core/BaseSolver/BaseSolver.hpp>
 #include <odecraft/DenseOde/OdeInt.hpp>
-#include <odecraft/Core/RichSolver/RichBase.hpp>
 #include <odecraft/OdeSystem/OdeSystem.hpp>
 
-#include "VariationalContract.hpp"
+#include "VirtualChaos.hpp"
 
 
 namespace ode::chaos {
@@ -12,7 +12,6 @@ namespace ode::chaos {
 // ============================================================================
 // DECLARATIONS
 // ============================================================================
-using contracts::VarSD;
 
 namespace detail{
 
@@ -47,47 +46,6 @@ state_t<T, SD>& normalized(state_t<T, SD>& out, const state_t<T, SD>& src){
 }
 
 } // namespace ode::chaos::detail
-
-
-template<typename T, typename SD, UtilPolicy UP>
-class ChaoticSolver;
-
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
-class VariationalSolver;
-
-template<UtilPolicy UP, typename SD, typename Stepper, typename T, typename OdeSys, typename... Args>
-pbox::Box<ChaoticSolver<T, SD, UP>> make_variational_solver(Stepper /*stepper*/, OdeSys ode, T t0, state_t<T, VarSD<SD>> q0, T period, Args&&... args);
-
-
-// The solver integrates states of VarSD<SD>, the main state and its variation. MainState,
-// MainRhsState and MainJacMat are those of the main system alone.
-template<typename T, typename SD, UtilPolicy UP>
-class ChaoticSolver : public std::conditional_t<UP==UtilPolicy::RichVirtual, OdeRichSolver<T, VarSD<SD>>, OdeSolver<T, VarSD<SD>>>{
-
-public:
-
-    using MainState = state_t<T, SD>;
-    using MainRhsState = rhs_t<T, SD>;
-    using MainJacMat = jacmat_t<T, SD>;
-
-    // ACCESSORS
-    virtual void    get_rhs_main(MainRhsState& out, const T& t, const MainState& q) const = 0;
-
-    virtual void    get_jac_main(MainJacMat& out, const T& t, const MainState& q) const = 0;
-
-    virtual T       get_elapsed_time() const = 0;
-
-    virtual T       get_kick() const = 0;
-
-    virtual T       get_period() const = 0;
-
-    virtual T       get_log_ksi() const = 0;
-
-    virtual T       get_lyapunov_exponent() const = 0;
-
-    virtual T       get_stretching_number() const = 0;
-
-};
 
 
 /*
@@ -135,8 +93,8 @@ private:
 };
 
 
-template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-class VariationalSolver : public Stepper::template type<T, VarSD<SD>, VariationalOdeSystem<T, SD, OdeSys>, SP, GetDerived<VariationalSolver<Stepper, T, SD, OdeSys, SP, Derived>, Derived>> {
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename Derived = void>
+class VariationalSolver : public Stepper::template type<T, VarSD<SD>, VariationalOdeSystem<T, SD, OdeSys>, GetDerived<VariationalSolver<Stepper, T, SD, OdeSys, Derived>, Derived>> {
 
     ODECRAFT_DERIVED_STEPPER;
 
@@ -144,22 +102,23 @@ class VariationalSolver : public Stepper::template type<T, VarSD<SD>, Variationa
     This solvers integrates the coupled / augmented ODE system consisting of the original system and the variational equations, a VariationalOdeSystem. The state has two halves, {main, variation}: the state of the original system and the deviation vector. The deviation vector is renormalized every "period" time units, and log_ksi keeps track of the logarithm of the stretching factor since the last renormalization. The user can retrieve the current value of the largest Lyapunov exponent using lyapunov_exponent(), which is computed as log_ksi divided by the elapsed time since the beginning of the integration.
     */
 
-    using Base = typename Stepper::template type<T, VarSD<SD>, VariationalOdeSystem<T, SD, OdeSys>, SP, GetDerived<VariationalSolver<Stepper, T, SD, OdeSys, SP, Derived>, Derived>>;
+    using Base = typename Stepper::template type<T, VarSD<SD>, VariationalOdeSystem<T, SD, OdeSys>, GetDerived<VariationalSolver<Stepper, T, SD, OdeSys, Derived>, Derived>>;
 
 public:
-    // ChaoticSolver<T, SD, UP> for the virtual policies, through the SolverVirtualTypeTraits
-    // specializations at the end of this file, and void for the static ones.
-    using virtual_base = typename Base::virtual_base;
     using State = state_t<T, VarSD<SD>>; // contracts::VarState<state_t<T, SD>>
-    using RealState = real_state_t<T, VarSD<SD>>; // contracts::VarState<real_state_t<T, SD>>
     using JacMat = jacmat_t<T, VarSD<SD>>;
     using MainState = state_t<T, SD>;
     using MainRhsState = rhs_t<T, SD>;
     using MainJacMat = jacmat_t<T, SD>;
 
     // q0.main is the initial state of the main system, and q0.variation the deviation vector, which
-    // is normalized, and so must not be zero
-    VariationalSolver(OdeSys ode, T t0, State q0, T period, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir = 1, EventList<T, State> events={});
+    // is normalized, and so must not be zero. `args` are the other arguments of the stepper.
+    template<typename... Args>
+    VariationalSolver(OdeSys ode, T t0, State q0, T period, Args&&... args);
+
+    // For a stepper with events, as that of EventTag. None of them may be masked.
+    template<typename... Args>
+    VariationalSolver(EventList<T, State> events, OdeSys ode, T t0, State q0, T period, Args&&... args);
 
     void    RhsMain(MainRhsState& out, const T& t, const MainState& q) const;
     void    JacMain(MainJacMat& out, const T& t, const MainState& q) const;
@@ -171,17 +130,7 @@ public:
     T       log_ksi() const;
     T       lyapunov_exponent() const;
     void    Reset();
-    bool    SetICs(T t0, State y0, T stepsize, int direction = 0);
-
-    // VIRTUAL INTERFACE ALIASES (overrides that forward to the non-virtual accessors)
-    void    get_rhs_main(MainRhsState& out, const T& t, const MainState& q) const;
-    void    get_jac_main(MainJacMat& out, const T& t, const MainState& q) const;
-    T       get_elapsed_time() const;
-    T       get_kick() const;
-    T       get_period() const;
-    T       get_log_ksi() const;
-    T       get_lyapunov_exponent() const;
-    T       get_stretching_number() const;
+    bool    SetICs(T t0, State y0, T stepsize = 0, int direction = 0);
 
 protected:
 
@@ -195,10 +144,16 @@ private:
     // q0 with its variation normalized
     static State normalized_ics(State q0);
 
+    // The period, which must be positive
+    static T checked_period(T period);
+
+    // Starts the estimate over, at the initial conditions
+    void restart();
+
     State flag_state_; // the state at the last renormalization time, normalized, until ReAdjust applies it
     T period_;
-    T t_next_; // the next time at which to renormalize
-    T t_last_;
+    T t_next_ = 0; // the next time at which to renormalize
+    T t_last_ = 0;
     T logksi_ = 0; // log of the norm of the deviation vector at the last renormalization, used for computing the Lyapunov exponent
     T logksi_last_ = 0; // log of the norm of the deviation vector at the previous renormalization, used for computing the Lyapunov exponent
     size_t np = 0;
@@ -233,7 +188,7 @@ public:
 
     void reset() override;
 
-    const ChaoticSolver<T, SD, UtilPolicy::RichVirtual>* solver() const;
+    const ChaoticEventSolver<T, SD>* solver() const;
 
 protected:
 
@@ -248,24 +203,25 @@ private:
 };
 
 
-template<SolverPolicy SP, typename SD, typename Stepper, typename T, typename OdeSys>
-auto getVariationalSolver(Stepper /*stepper*/, OdeSys ode, T t0, state_t<T, VarSD<SD>> q0, T period, real_state_t<T, VarSD<SD>> rtol, real_state_t<T, VarSD<SD>> atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, state_t<T, VarSD<SD>>> events = {});
+/*
+The counterparts of the factories in Core/SolverFactory.hpp, for the variational equations of the main
+system `ode`, with system descriptor SD. They take the arguments of VariationalSolver.
+*/
+
+/// @brief A variational solver, by its own type.
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... Args>
+auto getVariationalSolver(OdeSys ode, T t0, state_t<T, VarSD<SD>> q0, T period, Args&&... args);
+
+/// @brief A variational solver with events, by its own type.
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... Args>
+auto getVariationalEventSolver(EventList<T, state_t<T, VarSD<SD>>> events, OdeSys ode, T t0, state_t<T, VarSD<SD>> q0, T period, Args&&... args);
+
+/// @brief A variational solver, boxed behind the ChaoticSolver interface.
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... Args>
+BoxedChaoticSolver<T, SD> make_variational_solver(OdeSys ode, T t0, state_t<T, VarSD<SD>> q0, T period, Args&&... args);
+
+/// @brief A variational solver with events, boxed behind the ChaoticEventSolver interface.
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... Args>
+BoxedChaoticEventSolver<T, SD> make_variational_event_solver(EventList<T, state_t<T, VarSD<SD>>> events, OdeSys ode, T t0, state_t<T, VarSD<SD>> q0, T period, Args&&... args);
 
 } // namespace ode::chaos
-
-
-namespace ode::traits{
-
-// The base solver asks with the SD it integrates, VarSD<SD>
-template<typename Stepper, typename T, typename SD, typename OdeSys, typename DerivedVS>
-struct SolverVirtualTypeTraits<::ode::chaos::VariationalSolver<Stepper, T, SD, OdeSys, SolverPolicy::Virtual, DerivedVS>, T, chaos::VarSD<SD>, SolverPolicy::Virtual> {
-    using type = chaos::ChaoticSolver<T, SD, UtilPolicy::Virtual>;
-};
-
-
-template<typename Stepper, typename T, typename SD, typename OdeSys, typename DerivedVS>
-struct SolverVirtualTypeTraits<::ode::chaos::VariationalSolver<Stepper, T, SD, OdeSys, SolverPolicy::RichVirtual, DerivedVS>, T, chaos::VarSD<SD>, SolverPolicy::RichVirtual> {
-    using type = chaos::ChaoticSolver<T, SD, UtilPolicy::RichVirtual>;
-};
-
-} // namespace ode::traits

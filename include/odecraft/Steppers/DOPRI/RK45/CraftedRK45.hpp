@@ -14,7 +14,7 @@ namespace ode::crafted{
 
 /// @brief Dormand-Prince 5(4) adaptive stepper -- the general-purpose default.
 template<typename T>
-using RK45 = ::ode::RK45<T, SD, ode_t<T>, ::ode::SolverPolicy::RichVirtual>;
+using RK45 = ::ode::DynamicEventStepper<::ode::tags::RK45, T, SD, ode_t<T>>;
 
 } // namespace ode::crafted
 

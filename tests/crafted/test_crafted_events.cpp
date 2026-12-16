@@ -13,16 +13,15 @@ using namespace ode::crafted;
 
 /// @brief A solver of the oscillator with RK45 and events, from t = 0.
 template<typename T>
-BoxedRichSolver<T> solver_with(EventList<T> events){
+BoxedEventSolver<T> solver_with(EventList<T> events){
     const Settings<T> s = settings<tags::RK45, T>();
     const State<T> q0 = oscillator::at(T(0));
-    return make_rich_vsolver<T>(Steppers::id<tags::RK45>, oscillator::system<T>(), T(0), q0, filled_like(q0, s.rtol), filled_like(q0, s.atol),
-        T(0), T(0), T(0), 1, std::move(events));
+    return make_event_stepper<T>(Steppers::id<tags::RK45>, std::move(events), oscillator::system<T>(), T(0), q0, filled_like(q0, s.rtol), filled_like(q0, s.atol));
 }
 
 /// @brief Every time the solver stops at an event before tmax.
 template<typename T>
-std::vector<T> event_times(OdeRichSolver<T>& solver, const T& tmax){
+std::vector<T> event_times(OdeEventSolver<T>& solver, const T& tmax){
     std::vector<T> times;
     while (solver.do_advance_to_event(tmax)){
         times.push_back(solver.get_time());

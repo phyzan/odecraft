@@ -15,7 +15,7 @@ ODE<T, SD>::ODE(Stepper /*stepper*/, OdeSys ode, T t0, State q0, RealState rtol,
 }
 
 template<typename T, typename SD>
-ODE<T, SD>::ODE(BoxedSolver<T, SD, UtilPolicy::RichVirtual> stepper){
+ODE<T, SD>::ODE(BoxedEventSolver<T, SD> stepper){
     this->init(std::move(stepper));
 }
 

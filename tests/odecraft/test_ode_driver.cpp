@@ -125,8 +125,8 @@ TEMPLATE_TEST_CASE("A driver takes over a running solver and goes on from where 
     using SD = StaticSize<2>;
     const Settings<T> s = settings<tags::RK45, T>();
     const auto q0 = Oscillator::at<SD>(T(0));
-    auto solver = ode::make_solver<ode::UtilPolicy::RichVirtual, SD>(tags::RK45{}, as_system<SD, T>(Oscillator{}, q0), T(0), q0,
-        uniform_like<SD, T>(q0, s.rtol), uniform_like<SD, T>(q0, s.atol), T(0), T(0), s.stepsize, 1, zero_and_tick<SD, T>());
+    auto solver = ode::make_event_stepper<tags::RK45, T, SD>(zero_and_tick<SD, T>(), as_system<SD, T>(Oscillator{}, q0), T(0), q0,
+        uniform_like<SD, T>(q0, s.rtol), uniform_like<SD, T>(q0, s.atol), T(0), T(0), s.stepsize, 1);
     REQUIRE(solver->do_advance_until(T(2.5)));
 
     Driver<SD, T> driver(std::move(solver));

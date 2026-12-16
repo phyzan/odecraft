@@ -340,3 +340,11 @@ template<typename T, typename SD>
 using InterpObj = pbox::owner<Interpolator<T, SD>>;
 
 } // namespace ode::interp::uni
+
+
+namespace ode{
+
+// The solvers and what is built on them use these names unqualified
+using namespace interp::uni;
+
+} // namespace ode

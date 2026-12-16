@@ -1,132 +1,68 @@
 #pragma once
 
+/**
+ * @file SolverFactory.hpp
+ * @brief Makes a solver from a stepper tag, an ode system and its initial conditions.
+ *
+ * - getSolver<tags::RK45, T, SD>(ode, t0, q0, args...) is the solver itself, by its own type.
+ * - make_stepper<tags::RK45, T, SD>(ode, t0, q0, args...) boxes it behind the OdeSolver interface.
+ *
+ * Those of a solver with events take the events first:
+ *
+ * - getEventStepper<tags::RK45, T, SD>(events, ode, t0, q0, args...)
+ * - make_event_stepper<tags::RK45, T, SD>(events, ode, t0, q0, args...), behind OdeEventSolver.
+ *
+ * `args` are the other arguments of the constructor of the stepper. Those of the built-in ones are
+ * rtol, atol, min_step, max_step, stepsize and direction, the first two of them required.
+ *
+ * A Catalog makes the same boxed solvers for a stepper chosen at runtime.
+ */
+
 #include <algorithm>
 #include <array>
-#include <concepts>
 #include <cstddef>
-#include <cstdint>
-#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 
-#include <odecraft/Events/Events.hpp>
+#include <odecraft/Objectives/Dynamic/DynamicEventStepper.hpp>
 
+#include "VirtualBase.hpp"
 
-/**
- * @brief Declare ode::tags::NAME, the tag of the stepper class template STEPPER: detail::StepperTag<STEPPER, "NAME">.
- *
- * A tag is how a stepper is chosen: passed by value to the factories (make_solver, ODE, ...)
- * for a choice at compile time, or listed in a Catalog for a choice at runtime. Tags are types,
- * so the set of steppers is open: one of your own is selectable like the built-in ones once its
- * tag is declared, and it can be put in a Catalog next to them.
- *
- * STEPPER must be a class template STEPPER<T, SD, OdeSys, SolverPolicy SP, typename Derived> built
- * on the solver bases, and NAME is the name its solvers report through method(). The stepper need
- * not be in `ode`, but its tag always is, in ode::tags: use this at global scope, after the stepper,
- * which it names in full, e.g. ODECRAFT_DECLARE_STEPPER(Midpoint, mylib::Midpoint). Since all tags
- * share ode::tags, two steppers cannot be declared under the same NAME.
- *
- * It also declares the overload of ode::detail::stepper_tag through which a solver finds the tag
- * of its stepper, by argument-dependent lookup.
- */
-#define ODECRAFT_DECLARE_STEPPER(NAME, STEPPER)                                                             \
-namespace ode::tags {                                                                                       \
-using NAME = ::ode::detail::StepperTag<STEPPER, #NAME>;                                                     \
-}                                                                                                           \
-namespace ode::detail {                                                                                     \
-template<typename T, typename SD, typename OdeSys, ::ode::SolverPolicy SP, typename Derived>              \
-::ode::tags::NAME stepper_tag(const STEPPER<T, SD, OdeSys, SP, Derived>*, ::ode::detail::adl_tag);        \
-}
 
 namespace ode {
 
-enum class UtilPolicy : std::uint8_t{
-    Virtual,
-    RichVirtual,
-};
-
-enum class SolverPolicy : std::uint8_t{
-    Static,
-    RichStatic,
-    Virtual,
-    RichVirtual,
-};
-
-template<typename T, typename SD>
-class OdeSolver;
-
-template<typename T, typename SD>
-class OdeRichSolver;
-
-namespace detail{
-
-template<typename T, typename SD, UtilPolicy UP>
-struct SolverBoxSelector{
-    using type = void;
-};
-
-template<typename T, typename SD>
-struct SolverBoxSelector<T, SD, UtilPolicy::RichVirtual>{
-    using type = pbox::Box<OdeRichSolver<T, SD>>;
-};
-
-template<typename T, typename SD>
-struct SolverBoxSelector<T, SD, UtilPolicy::Virtual>{
-    using type = pbox::Box<OdeSolver<T, SD>>;
-};
-
-} // namespace ode::detail
+/// @brief A solver, by its own type.
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... Args>
+inline auto getSolver(OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args){
+    return typename Stepper::template type<T, SD, OdeSys>(std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
+}
 
 
-template<typename T, typename SD, UtilPolicy UP>
-using BoxedSolver = typename detail::SolverBoxSelector<T, SD, UP>::type;
-
-template<SolverPolicy SP>
-constexpr bool is_rich = (SP == SolverPolicy::RichStatic || SP == SolverPolicy::RichVirtual);
-
-
-namespace detail{
-
-/// @brief A string literal as a template argument, e.g. StepperTag<RK45, "RK45">.
-template<size_t N>
-struct fixed_string{
-    std::array<char, N> data = {};
-
-    // From the literal itself, so that N is deduced from it
-    constexpr fixed_string(const char (&str)[N]) {
-        std::copy_n(str, N, data.begin());
-    }
-
-    constexpr operator std::string_view() const {
-        return {data.data(), N - 1};
-    }
-};
+/// @brief A solver with events, by its own type. Given objective functions instead of a list of
+/// events, it is a StaticEventStepper: see there.
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... Args>
+inline auto getEventStepper(EventList<T, state_t<T, SD>> events, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args){
+    return DynamicEventStepper<Stepper, T, SD, OdeSys>(std::move(events), std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
+}
 
 
-/**
- * @brief The tag of the stepper class template Stepper, called Name.
- *
- * ODECRAFT_DECLARE_STEPPER(NAME, STEPPER) declares ode::tags::NAME as StepperTag<STEPPER, "NAME">.
- */
-template<template<typename, typename, typename, SolverPolicy, typename> typename Stepper, fixed_string Name>
-struct StepperTag{
-    static constexpr std::string_view name = Name;
-
-    template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
-    using type = Stepper<T, SD, OdeSys, SP, Derived>;
-};
+/// @brief A solver, boxed behind the OdeSolver interface.
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... Args>
+inline BoxedSolver<T, SD> make_stepper(OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args){
+    using Solver = typename Stepper::template type<T, SD, OdeSys>;
+    return pbox::make_box<DerivedOdeSolver<Solver, T, SD>>(std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
+}
 
 
-/// @brief Whether S is a stepper tag, such as the ones ODECRAFT_DECLARE_STEPPER declares.
-template<typename S>
-concept isStepper = requires {
-    { S::name } -> std::convertible_to<std::string_view>;
-};
-
-} // namespace ode::detail
+/// @brief A solver with events, boxed behind the OdeEventSolver interface.
+template<typename Stepper, typename T, typename SD, typename OdeSys, typename... Args>
+inline BoxedEventSolver<T, SD> make_event_stepper(EventList<T, state_t<T, SD>> events, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args){
+    using Solver = DynamicEventStepper<Stepper, T, SD, OdeSys>;
+    return pbox::make_box<DerivedEventSolver<Solver, T, SD>>(std::move(events), std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
+}
 
 
 /**
@@ -140,12 +76,6 @@ class Catalog {
     
     template<typename /*Stepper*/>
     struct tag {};
-
-    template<typename S, UtilPolicy UP, typename SD, typename OdeSys, typename T, typename... Args>
-    static BoxedSolver<T, SD, UP> construct(OdeSys rhs, T t0, Args&&... args) {
-        static_assert(std::constructible_from<S, OdeSys, T, Args...>, "Stepper not constructible from these arguments");
-        return std::make_unique<S>(std::move(rhs), std::move(t0), std::forward<Args>(args)...);
-    }
 
     template<typename S, typename ReturnType, typename Callable>
     static ReturnType call_with(Callable&& callable) {
@@ -166,7 +96,7 @@ public:
      * @brief The id of a stepper of this catalog, which wraps its position in the list.
      *
      * Only the catalog makes ids, through id<S> and getID, so an id always stands for one of its
-     * steppers, and make, getName and from_stepper need no bounds check. Neither an integer nor
+     * steppers, and getName and from_stepper need no bounds check. Neither an integer nor
      * the id of another catalog converts to it: each catalog has an Id type of its own.
      */
     class Id {
@@ -187,12 +117,20 @@ public:
     template<typename S>
     static constexpr Id id = Id(index_of<S>());
 
-    // Runtime choice: builds the stepper with id `which`, instantiated for <T, SD, OdeSys, SP>.
-    template<UtilPolicy UP, typename SD, typename T, typename OdeSys, typename... Args>
-    static BoxedSolver<T, SD, UP> make(Id which, OdeSys ode, T t0, Args&&... args) {
-        constexpr SolverPolicy SP = UP == UtilPolicy::RichVirtual ? SolverPolicy::RichVirtual : SolverPolicy::Virtual;
-        static constexpr std::array table{&construct<typename Stepper::template type<T, SD, OdeSys, SP>, UP, SD, OdeSys, T, Args...>...};
-        return table[which.index()](std::move(ode), std::move(t0), std::forward<Args>(args)...);
+    // Runtime choice: as ode::make_stepper, for the stepper with id `which`.
+    template<typename T, typename SD, typename OdeSys, typename... Args>
+    static BoxedSolver<T, SD> make_stepper(Id which, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args) {
+        return from_stepper<BoxedSolver<T, SD>>(which, [&]<typename S>(){
+            return ::ode::make_stepper<S, T, SD>(std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
+        });
+    }
+
+    // Runtime choice: as ode::make_event_stepper, for the stepper with id `which`.
+    template<typename T, typename SD, typename OdeSys, typename... Args>
+    static BoxedEventSolver<T, SD> make_event_stepper(Id which, EventList<T, state_t<T, SD>> events, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args) {
+        return from_stepper<BoxedEventSolver<T, SD>>(which, [&]<typename S>(){
+            return ::ode::make_event_stepper<S, T, SD>(std::move(events), std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
+        });
     }
 
     // Id -> string
@@ -219,29 +157,5 @@ public:
     }
 
 };
-
-
-template<typename SD, SolverPolicy SP, typename Stepper, typename T, typename OdeSys>
-inline auto getSolver(Stepper /*stepper*/, OdeSys ode, T t0, state_t<T, SD> q0, real_state_t<T, SD> rtol, real_state_t<T, SD> atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, state_t<T, SD>> events = {}){
-    return typename Stepper::template type<T, SD, OdeSys, SP>(std::move(ode), std::move(t0), std::move(q0), std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), std::move(stepsize), dir, std::move(events));
-}
-
-
-template<UtilPolicy UP, typename SD, typename Stepper, typename T, typename OdeSys, typename... Args>
-inline BoxedSolver<T, SD, UP> make_solver(Stepper /*stepper*/, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args){
-    constexpr SolverPolicy SP = UP == UtilPolicy::RichVirtual ? SolverPolicy::RichVirtual : SolverPolicy::Virtual;
-    using Solver = typename Stepper::template type<T, SD, OdeSys, SP>;
-    return pbox::make_box<Solver>(std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
-}
-
-template<typename SD, typename Stepper, typename T, typename OdeSys, typename... Args>
-inline BoxedSolver<T, SD, UtilPolicy::Virtual> make_vsolver(Stepper /*method*/, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args){
-    return make_solver<UtilPolicy::Virtual, SD>(Stepper{}, std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
-}
-
-template<typename SD, typename Stepper, typename T, typename OdeSys, typename... Args>
-inline BoxedSolver<T, SD, UtilPolicy::RichVirtual> make_rich_vsolver(Stepper /*stepper*/, OdeSys ode, T t0, state_t<T, SD> q0, Args&&... args){
-    return make_solver<UtilPolicy::RichVirtual, SD>(Stepper{}, std::move(ode), std::move(t0), std::move(q0), std::forward<Args>(args)...);
-}
 
 } // namespace ode

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <odecraft/OdeResult/OdeResult.hpp>
-#include <odecraft/Core/VirtualBase.hpp>
+#include <odecraft/Core/SolverFactory.hpp>
 
 
 namespace ode {
@@ -58,7 +58,7 @@ public:
      * @note reset() takes the solver back to its own initial conditions, from before the first
      *  point the driver recorded. An event the solver is at when taken over is not recorded.
      */
-    explicit ODE(BoxedSolver<T, SD, UtilPolicy::RichVirtual> stepper);
+    explicit ODE(BoxedEventSolver<T, SD> stepper);
 
     ODE(const ODE&) = default;
     ODE(ODE&&) noexcept = default;
@@ -132,7 +132,7 @@ public:
 
     double                      runtime() const;
 
-    const OdeRichSolver<T, SD>* solver() const;
+    const OdeEventSolver<T, SD>* solver() const;
 
     virtual void                clear();
 
@@ -142,7 +142,7 @@ protected:
 
     ODE() = default;
 
-    pbox::owner<OdeRichSolver<T, SD>> solver_;
+    pbox::owner<OdeEventSolver<T, SD>> solver_;
     OrbitData<T, SD> orbit_data_;
     EventData<T, SD> event_data_;
     std::vector<size_t> cached_idx_;
@@ -151,7 +151,7 @@ protected:
     template<typename Stepper, typename OdeSys>
     void    init(Stepper /*stepper*/, OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={});
 
-    void    init(BoxedSolver<T, SD, UtilPolicy::RichVirtual> stepper);
+    void    init(BoxedEventSolver<T, SD> stepper);
 
     virtual void    register_state();
 
@@ -160,7 +160,7 @@ protected:
 private:
 
     template<typename ArrayType, typename Callable>
-    bool            priv_integrate_until(OdeResult<T, SD>* out, const T& t_max, ArrayType&& t_store, const std::vector<EventOptions>& event_options, Callable&& observer, bool interpolate);
+    bool            priv_integrate_until(OdeResult<T, SD>* out, const T& t_max, const ArrayType& t_store, const std::vector<EventOptions>& event_options, Callable&& observer, bool interpolate);
 
 };
 

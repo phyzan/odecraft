@@ -9,8 +9,6 @@
 namespace odetest {
 namespace {
 
-using ode::SolverPolicy;
-
 TEST_CASE("The catalog of built-in steppers names them and gives each an id", "[factories][catalog]"){
     using ode::Steppers;
     STATIC_REQUIRE(Steppers::id<tags::Euler>.index() == 0);
@@ -55,8 +53,12 @@ TEST_CASE("A catalog's ids belong to it alone", "[factories][catalog]"){
     STATIC_REQUIRE(ode::detail::isStepper<tags::RK45>);
     STATIC_REQUIRE_FALSE(ode::detail::isStepper<ode::Steppers::Id>);
     STATIC_REQUIRE(tags::DOP853::name == "DOP853");
-    STATIC_REQUIRE(std::is_same_v<tags::RK45::type<double, StaticSize<2>, Oscillator, SolverPolicy::Static>,
-                                  ode::RK45<double, StaticSize<2>, Oscillator, SolverPolicy::Static>>);
+    STATIC_REQUIRE(std::is_same_v<tags::RK45::type<double, StaticSize<2>, Oscillator>, ode::RK45<double, StaticSize<2>, Oscillator>>);
+
+    // The tag of a stepper with events is made from that of the stepper
+    STATIC_REQUIRE(ode::detail::isStepper<ode::EventTag<tags::RK45>>);
+    STATIC_REQUIRE(ode::EventTag<tags::RK45>::name == "RK45");
+    STATIC_REQUIRE(std::is_same_v<ode::EventTag<tags::RK45>::type<double, StaticSize<2>, Oscillator>, ode::DynamicEventStepper<tags::RK45, double, StaticSize<2>, Oscillator>>);
 }
 
 } // namespace

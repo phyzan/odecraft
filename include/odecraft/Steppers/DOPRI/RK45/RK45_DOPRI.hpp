@@ -8,7 +8,7 @@
  */
 
 #include <odecraft/Steppers/DOPRI/DOPRI.hpp>
-#include <odecraft/Core/RichSolver/RichBase.hpp>
+#include <odecraft/Core/BaseSolver/BaseSolver.hpp>
 
 
 namespace ode {
@@ -25,12 +25,12 @@ T rk45_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t, cache_t<T> h, co
 
 } // namespace ode::detail
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived = void>
-class RK45 : public detail::BaseDispatcher<GetDerived<RK45<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>{
+template<typename T, typename SD, typename OdeSys, typename Derived = void>
+class RK45 : public BaseSolver<GetDerived<RK45<T, SD, OdeSys, Derived>, Derived>, T, SD, OdeSys>{
 
     ODECRAFT_DERIVED_STEPPER;
 
-    using Base = detail::BaseDispatcher<GetDerived<RK45<T, SD, OdeSys, SP, Derived>, Derived>, T, SD, OdeSys, SP>;
+    using Base = BaseSolver<GetDerived<RK45<T, SD, OdeSys, Derived>, Derived>, T, SD, OdeSys>;
 
 public:
     using State = state_t<T, SD>;
@@ -43,7 +43,7 @@ public:
     static constexpr int    ERR_EST_ORDER = 4;
     static constexpr bool   IS_IMPLICIT   = false;
 
-    RK45(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events = {});
+    RK45(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1);
 
     DEFAULT_RULE_OF_FOUR(RK45)
 
@@ -98,8 +98,8 @@ private:
 // static constexpr members, so the class cannot be completed without them.
 // ============================================================================
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-constexpr typename RK45<T, SD, OdeSys, SP, Derived>::Atype RK45<T, SD, OdeSys, SP, Derived>::Amatrix() {
+template<typename T, typename SD, typename OdeSys, typename Derived>
+constexpr typename RK45<T, SD, OdeSys, Derived>::Atype RK45<T, SD, OdeSys, Derived>::Amatrix() {
     return {T(0),        T(0),        T(0),        T(0),        T(0), T(0),
             T(1)/T(5),  T(0),        T(0),        T(0),        T(0), T(0),
             T(3)/T(40), T(9)/T(40), T(0),        T(0),        T(0), T(0),
@@ -108,8 +108,8 @@ constexpr typename RK45<T, SD, OdeSys, SP, Derived>::Atype RK45<T, SD, OdeSys, S
             T(9017)/T(3168), T(-355)/T(33), T(46732)/T(5247), T(49)/T(176), T(-5103)/T(18656), T(0),};
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-constexpr typename RK45<T, SD, OdeSys, SP, Derived>::Btype RK45<T, SD, OdeSys, SP, Derived>::Bmatrix(){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+constexpr typename RK45<T, SD, OdeSys, Derived>::Btype RK45<T, SD, OdeSys, Derived>::Bmatrix(){
     return {T(35)/T(384),
             T(0),
             T(500)/T(1113),
@@ -118,8 +118,8 @@ constexpr typename RK45<T, SD, OdeSys, SP, Derived>::Btype RK45<T, SD, OdeSys, S
             T(11)/T(84),};
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-constexpr typename RK45<T, SD, OdeSys, SP, Derived>::Ctype RK45<T, SD, OdeSys, SP, Derived>::Cmatrix(){
+template<typename T, typename SD, typename OdeSys, typename Derived>
+constexpr typename RK45<T, SD, OdeSys, Derived>::Ctype RK45<T, SD, OdeSys, Derived>::Cmatrix(){
     return {T(0),
             T(1)/T(5),
             T(3)/T(10),
@@ -128,8 +128,8 @@ constexpr typename RK45<T, SD, OdeSys, SP, Derived>::Ctype RK45<T, SD, OdeSys, S
             T(1),};
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-constexpr typename RK45<T, SD, OdeSys, SP, Derived>::Etype RK45<T, SD, OdeSys, SP, Derived>::Ematrix() {
+template<typename T, typename SD, typename OdeSys, typename Derived>
+constexpr typename RK45<T, SD, OdeSys, Derived>::Etype RK45<T, SD, OdeSys, Derived>::Ematrix() {
     return {T(-71)/T(57600),
             T(0),
             T(71)/T(16695),
@@ -139,8 +139,8 @@ constexpr typename RK45<T, SD, OdeSys, SP, Derived>::Etype RK45<T, SD, OdeSys, S
             T(1)/T(40),};
 }
 
-template<typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
-constexpr typename RK45<T, SD, OdeSys, SP, Derived>::Ptype RK45<T, SD, OdeSys, SP, Derived>::Pmatrix() {
+template<typename T, typename SD, typename OdeSys, typename Derived>
+constexpr typename RK45<T, SD, OdeSys, Derived>::Ptype RK45<T, SD, OdeSys, Derived>::Pmatrix() {
     return {T(1),   -T(8048581381)/T(2820520608),   T(8663915743)/T(2820520608),   -T(12715105075)/T(11282082432),
             T(0),    T(0),                          T(0),                          T(0),
             T(0),    T(131558114200)/T(32700410799), -T(68118460800)/T(10900136933), T(87487479700)/T(32700410799),

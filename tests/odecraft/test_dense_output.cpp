@@ -8,7 +8,6 @@
 namespace odetest {
 namespace {
 
-using ode::SolverPolicy;
 using ode::interp::uni::BoxedInterp;
 
 /// @brief n + 1 times evenly spread over [a, b], ends included.
@@ -50,22 +49,25 @@ TEMPLATE_TEST_CASE("interpolate_until gives the dense output of exactly the span
             CAPTURE(dir);
             const T t0 = T(0.5), t_end = T(0.5 + 6 * dir);
             const auto q0 = Oscillator::at<SD>(t0);
-            auto solver = make_solver<Stepper, SD>(Oscillator{}, t0, q0, dir);
-            const BoxedInterp<T, SD> dense = solver.interpolate_until(t_end);
+            const auto check = [&](auto solver){
+                const BoxedInterp<T, SD> dense = solver.interpolate_until(t_end);
 
-            REQUIRE(solver.t() == t_end);
-            CHECK(dense->t_start() == t0);
-            CHECK(dense->t_end() == t_end);
-            CHECK(dense->dir() == dir);
-            // Its ends are the states the solver started and ended at, exactly
-            CHECK(same_state<SD>(evaluate(dense, t0, q0), q0));
-            CHECK(same_state<SD>(evaluate(dense, t_end, q0), current_state(solver)));
-            for (const T& t : times_across(t0, t_end, 97)){
-                CAPTURE(to_double(t));
-                CHECK_THAT(max_error<SD>(evaluate(dense, t, q0), Oscillator::at<SD>(t)), IsAtMost(bound));
-            }
-            CHECK_THROWS_AS(evaluate(dense, T(t_end + T(0.1 * dir)), q0), std::runtime_error);
-            CHECK_THROWS_AS(evaluate(dense, T(t0 - T(0.1 * dir)), q0), std::runtime_error);
+                REQUIRE(solver.t() == t_end);
+                CHECK(dense->t_start() == t0);
+                CHECK(dense->t_end() == t_end);
+                CHECK(dense->dir() == dir);
+                // Its ends are the states the solver started and ended at, exactly
+                CHECK(same_state<SD>(evaluate(dense, t0, q0), q0));
+                CHECK(same_state<SD>(evaluate(dense, t_end, q0), current_state(solver)));
+                for (const T& t : times_across(t0, t_end, 97)){
+                    CAPTURE(to_double(t));
+                    CHECK_THAT(max_error<SD>(evaluate(dense, t, q0), Oscillator::at<SD>(t)), IsAtMost(bound));
+                }
+                CHECK_THROWS_AS(evaluate(dense, T(t_end + T(0.1 * dir)), q0), std::runtime_error);
+                CHECK_THROWS_AS(evaluate(dense, T(t0 - T(0.1 * dir)), q0), std::runtime_error);
+            };
+            check(make_solver<Stepper, SD>(Oscillator{}, t0, q0, dir));
+            check(make_event_solver<Stepper, SD>({}, Oscillator{}, t0, q0, dir));
         }
     });
 }
@@ -76,7 +78,7 @@ TEMPLATE_TEST_CASE("Consecutive interpolate_until calls cover consecutive spans"
         DYNAMIC_SECTION(Stepper::name){
             using SD = StaticSize<2>;
             const auto q0 = Oscillator::at<SD>(T(0));
-            auto solver = make_solver<Stepper, SD>(Oscillator{}, T(0), q0);
+            auto solver = make_event_solver<Stepper, SD>({}, Oscillator{}, T(0), q0);
             const auto first = solver.interpolate_until(T(1));
             const auto second = solver.interpolate_until(T(2.5));
 
@@ -92,7 +94,7 @@ TEMPLATE_TEST_CASE("interpolate_until reports every step to its observer", "[den
     using T = TestType;
     for_each_stepper_and_kind([]<typename Stepper, typename SD>(){
         const auto q0 = Oscillator::at<SD>(T(0));
-        auto solver = make_solver<Stepper, SD>(Oscillator{}, T(0), q0);
+        auto solver = make_event_solver<Stepper, SD>({}, Oscillator{}, T(0), q0);
 
         SECTION("with the state at each of them"){
             size_t calls = 0;
@@ -123,9 +125,9 @@ TEMPLATE_TEST_CASE("Dense output runs smoothly through events that change nothin
             using SD = StaticSize<2>;
             using State = state_t<T, SD>;
             const auto q0 = Oscillator::at<SD>(T(0));
-            auto solver = make_solver<Stepper, SD>(Oscillator{}, T(0), q0, 1, ode::make_event_list<T, State>(
+            auto solver = make_event_solver<Stepper, SD>(ode::make_event_list<T, State>(
                 ode::make_precise_event<T, State>("x = 0", [](const T& /*t*/, const State& q) -> T { return q[0]; }, T(0)),
-                ode::make_periodic_event<T, State>("tick", T(0.7))));
+                ode::make_periodic_event<T, State>("tick", T(0.7))), Oscillator{}, T(0), q0);
             const auto dense = solver.interpolate_until(T(5));
             for (const T& t : times_across(T(0), T(5), 113)){
                 CHECK_THAT(max_error<SD>(evaluate(dense, t, q0), Oscillator::at<SD>(t)), IsAtMost(settings<Stepper, T>().error));
@@ -152,8 +154,8 @@ template<typename Stepper, typename SD, typename T>
 auto teleporting_dense_output(int dir, bool delayed, double shift, const T& t_end){
     const auto q0 = make_state<SD, T>({0, 0});
     const auto loose = uniform_tolerances<SD, T>(q0, T(1));
-    auto solver = ode::getSolver<SD, SolverPolicy::RichStatic>(Stepper{}, as_system<SD, T>(UniformMotion{}, q0), T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), dir,
-        ode::make_event_list<T, state_t<T, SD>>(teleport<SD, T>(dir, delayed, shift)));
+    auto solver = ode::getEventStepper<Stepper, T, SD>(ode::make_event_list<T, state_t<T, SD>>(teleport<SD, T>(dir, delayed, shift)),
+        as_system<SD, T>(UniformMotion{}, q0), T(0), q0, loose.rtol, loose.atol, T(0), T(1), T(1), dir);
     std::vector<std::pair<T, state_t<T, SD>>> events;
     // The state is read from the solver: what the observer is handed is tested on its own
     auto dense = solver.interpolate_until(t_end, [&](const T& t, const auto& /*q*/, const T* /*t_ptr*/){
@@ -240,7 +242,7 @@ TEMPLATE_TEST_CASE("Dense output ends where a solver that fails stops", "[dense-
         const auto q0 = Oscillator::at<SD>(T(0));
 
         SECTION("midway"){
-            auto solver = make_solver<Stepper, SD>(PoisonedOscillator{.t_fail = 0.5}, T(0), q0);
+            auto solver = make_event_solver<Stepper, SD>({}, PoisonedOscillator{.t_fail = 0.5}, T(0), q0);
             const auto dense = solver.interpolate_until(T(2));
             REQUIRE_FALSE(solver.is_running());
             CHECK(dense->t_start() == T(0));
@@ -256,7 +258,7 @@ TEMPLATE_TEST_CASE("Dense output ends where a solver that fails stops", "[dense-
             if constexpr (std::is_same_v<Stepper, tags::Euler>){
                 return;
             }
-            auto solver = make_solver<Stepper, SD>(PoisonedOscillator{.t_fail = 0.0}, T(0), q0);
+            auto solver = make_event_solver<Stepper, SD>({}, PoisonedOscillator{.t_fail = 0.0}, T(0), q0);
             const auto dense = solver.interpolate_until(T(2));
             REQUIRE_FALSE(solver.is_running());
             REQUIRE(solver.step_count() == 0);
@@ -274,7 +276,7 @@ TEMPLATE_TEST_CASE("Dense output through the virtual interface", "[dense-output]
     using State = state_t<T, SD>;
     const Settings<T> s = settings<tags::RK45, T>();
     const auto q0 = Oscillator::at<SD>(T(0));
-    auto solver = ode::make_rich_vsolver<SD>(tags::RK45{}, as_system<SD, T>(Oscillator{}, q0), T(0), q0, uniform_like<SD, T>(q0, s.rtol), uniform_like<SD, T>(q0, s.atol));
+    auto solver = ode::make_event_stepper<tags::RK45, T, SD>({}, as_system<SD, T>(Oscillator{}, q0), T(0), q0, uniform_like<SD, T>(q0, s.rtol), uniform_like<SD, T>(q0, s.atol));
 
     const auto plain = solver->do_interpolate_until(T(1));
     size_t calls = 0;

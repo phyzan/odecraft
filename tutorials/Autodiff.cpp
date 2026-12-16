@@ -58,10 +58,9 @@ void test_solver(OdeSys ode, const char* label) {
     contracts::VarState<State> var_rtol{.main=rtol, .variation=rtol};
     contracts::VarState<State> var_atol{.main=atol, .variation=atol};
 
-    auto solver = chaos::getVariationalSolver<ode::SolverPolicy::Static, SD>(
-        tags::BDF{},
+    auto solver = chaos::getVariationalSolver<tags::BDF, T, SD>(
         std::move(ode),
-        T{0.0}, // the scalar type is deduced from the times
+        T{0.0},
         q0,
         T{0.1}, // the renormalization period
         var_rtol,

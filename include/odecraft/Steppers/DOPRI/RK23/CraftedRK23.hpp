@@ -14,7 +14,7 @@ namespace ode::crafted{
 
 /// @brief Bogacki-Shampine 3(2) adaptive stepper.
 template<typename T>
-using RK23 = ::ode::RK23<T, SD, ode_t<T>, ::ode::SolverPolicy::RichVirtual>;
+using RK23 = ::ode::DynamicEventStepper<::ode::tags::RK23, T, SD, ode_t<T>>;
 
 } // namespace ode::crafted
 

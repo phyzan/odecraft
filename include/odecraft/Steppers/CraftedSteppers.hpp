@@ -27,13 +27,14 @@ using ::ode::Steppers;
 namespace tags = ::ode::tags;
 
 /**
- * @brief Construct a solver of the requested method, behind the OdeRichSolver interface.
+ * @brief Construct a solver of the requested method, behind the OdeEventSolver interface.
  *
- * There is deliberately only one factory. Every compiled solver is RichVirtual, and a
- * RichVirtual solver already is an OdeSolver, so callers who do not want events can simply
- * pass no events and hold the result by OdeSolver<T>.
+ * There is deliberately only one factory. Every compiled solver is an OdeEventSolver, and
+ * an OdeEventSolver already is an OdeSolver, so callers who do not want events can simply
+ * pass {} for them and hold the result by OdeSolver<T>.
  *
  * @param method    Which stepper to use: its id in Steppers.
+ * @param events    Events to monitor during integration; {} for none.
  * @param ode       Rhs, optional Jacobian, and scale (see define_ode).
  * @param t0        Initial time.
  * @param q0        Initial state; its shape fixes the shape of the system.
@@ -43,11 +44,11 @@ namespace tags = ::ode::tags;
  * @param max_step  Upper bound on the step size; 0 for none.
  * @param stepsize  Initial step size; 0 to pick one automatically.
  * @param dir       Integration direction, +1 forward or -1 backward.
- * @param events    Events to monitor during integration.
  */
 template<typename T>
-BoxedRichSolver<T> make_rich_vsolver(
+BoxedEventSolver<T> make_event_stepper(
     Steppers::Id method,
+    EventList<T> events,
     ode_t<T> ode,
     T t0,
     State<T> q0,
@@ -56,14 +57,13 @@ BoxedRichSolver<T> make_rich_vsolver(
     T min_step = 0,
     T max_step = 0,
     T stepsize = 0,
-    int dir = 1,
-    EventList<T> events = {}
+    int dir = 1
 );
 
 
 #define ODECRAFT_EXTERN_SOLVER_FACTORY(T)                                       \
-    extern template BoxedRichSolver<T> make_rich_vsolver<T>(                    \
-        Steppers::Id, ode_t<T>, T, State<T>, State<T>, State<T>, T, T, T, int, EventList<T>);
+    extern template BoxedEventSolver<T> make_event_stepper<T>(                  \
+        Steppers::Id, EventList<T>, ode_t<T>, T, State<T>, State<T>, State<T>, T, T, T, int);
 
 ODECRAFT_FOR_EACH_SCALAR(ODECRAFT_EXTERN_SOLVER_FACTORY)
 
