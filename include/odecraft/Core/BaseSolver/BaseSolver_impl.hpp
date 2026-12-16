@@ -12,29 +12,29 @@ namespace ode{
 // ODE PROPERTIES
 
 template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeSys, SP>::rhs(RhsState& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw){
+void BaseSolver<Derived, T, SD, OdeSys, SP>::rhs(RhsState& out, const T& t, const State& q) const {
     return ode_sys_.rhs(out, t, q);
 }
 
 
 template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeSys, SP>::jac(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw){
+void BaseSolver<Derived, T, SD, OdeSys, SP>::jac(JacMat& out, const T& t, const State& q) const {
     return ode_sys_.jac(out, t, q);
 }
 
 template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeSys, SP>::jac(JacMat& out, const T& t, const State& q, const State& dq) const noexcept(!detail::rhs_may_throw){
-    return ode_sys_.jac_approx(out, t, q, dq);
+void BaseSolver<Derived, T, SD, OdeSys, SP>::jac(JacMat& out, const T& t, const State& q, const State& dq) const {
+    return this->jac_approx(out, t, q, dq);
 }
 
 template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeSys, SP>::jac_approx(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw){
-    return ode_sys_.jac_approx(out, t, q);
-}
-
-template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
-void BaseSolver<Derived, T, SD, OdeSys, SP>::jac_approx(JacMat& out, const T& t, const State& q, const State& dq) const noexcept(!detail::rhs_may_throw){
-    return ode_sys_.jac_approx(out, t, q, dq);
+void BaseSolver<Derived, T, SD, OdeSys, SP>::jac_approx(JacMat& out, const T& t, const State& q, const State& dq) const {
+    decltype(auto) y = y_scratch_.get();
+    decltype(auto) f0 = f0_scratch_.get();
+    decltype(auto) f1 = f1_scratch_.get();
+    // Through the interface: OdeSys may have a jac_approx of its own too
+    const OdeSystem<OdeSys, T, SD>& ode = ode_sys_;
+    ode.jac_approx(out, t, q, dq, std::tie(y, f0, f1));
 }
 
 // PUBLIC ACCESSORS
@@ -113,7 +113,7 @@ std::string_view BaseSolver<Derived, T, SD, OdeSys, SP>::message() const{
 
 template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
 std::ostream& BaseSolver<Derived, T, SD, OdeSys, SP>::ShowState(std::ostream& out) const{
-    auto y = this->vector_new();
+    decltype(auto) y = y_scratch_.get();
     THIS->FillCurrentState(y);
 
     out << "\n" << 
@@ -154,11 +154,11 @@ T BaseSolver<Derived, T, SD, OdeSys, SP>::auto_step(const T& t, const State& q) 
     const RealState& rtol = this->rtol();
     const RealState& atol = this->atol();
 
-    // Buffers of the ode system. The error weight of each coordinate, s_i = atol_i + rtol_i*|q_i|,
-    // is not stored: each norm below computes it from q.
-    decltype(auto) f0 = ode_sys_.rhs_buffers()[0].get();
-    decltype(auto) f1 = ode_sys_.rhs_buffers()[1].get();
-    decltype(auto) y1 = ode_sys_.state_buffers()[0].get();
+    // The error weight of each coordinate, s_i = atol_i + rtol_i*|q_i|, is not stored: each norm
+    // below computes it from q.
+    decltype(auto) f0 = f0_scratch_.get();
+    decltype(auto) f1 = f1_scratch_.get();
+    decltype(auto) y1 = y_scratch_.get();
 
     this->rhs(f0, t, q);
 
@@ -429,7 +429,7 @@ bool BaseSolver<Derived, T, SD, OdeSys, SP>::ValidateICs(const T& t0, const Stat
     if (!all_are_finite<T, SD>(q0) || !isFastFinite(t0)){
         return false;
     }
-    decltype(auto) f0 = ode_sys_.rhs_buffers()[0].get();
+    decltype(auto) f0 = f0_scratch_.get();
     this->rhs(f0, t0, q0);
 
     return rhs_all_are_finite<T, SD>(f0);
@@ -456,7 +456,8 @@ BaseSolver<Derived, T, SD, OdeSys, SP>::BaseSolver(OdeSys ode, T t0, State q0, R
     habs_ics_(0), habs_new_(0),
     min_step_(min_step), max_step_(max_step == 0 ? inf<T>() : max_step),
     q_ics_(q0), q_old_(q0), q_new_(std::move(q0)),
-    rtol_(std::move(rtol)), atol_(std::move(atol)), direction_(direction){
+    rtol_(std::move(rtol)), atol_(std::move(atol)), direction_(direction),
+    y_scratch_(q_ics_), f0_scratch_(rhs_like<T, SD>(q_ics_)), f1_scratch_(rhs_like<T, SD>(q_ics_)){
 
     if (abs(direction) != 1){
         throw std::runtime_error("The integration direction must be 1 or -1");
@@ -559,7 +560,17 @@ bool BaseSolver<Derived, T, SD, OdeSys, SP>::le(const T& t_a, const T& t_b) cons
 
 template<typename Derived, typename T, typename SD, typename OdeSys, SolverPolicy SP>
 StepResult BaseSolver<Derived, T, SD, OdeSys, SP>::adapt_it(State& q_out, T& t_out, T& habs_out){
-    if constexpr (detail::rhs_may_throw){
+    // On the members, not t_new() and stepsize(), which are not noexcept themselves
+    if constexpr (noexcept(THIS->adapt_impl(t_out, habs_out, q_out, t_new_, habs_new_, q_new_))){
+        return THIS->adapt_impl(
+            t_out,
+            habs_out,
+            q_out,
+            t_new(),
+            stepsize(),
+            q_new_
+        );
+    } else {
         // A callback that throws abandons the step midway: q_old_ may hold part of it (see
         // take_step), and the stepper's caches may too. So the solver ends up as after a failed
         // step: stopped at the last accepted step with the interpolation interval closed, until
@@ -579,15 +590,6 @@ StepResult BaseSolver<Derived, T, SD, OdeSys, SP>::adapt_it(State& q_out, T& t_o
             status_ = StepperStatus::Interrupted;
             throw;
         }
-    } else {
-        return THIS->adapt_impl(
-            t_out,
-            habs_out,
-            q_out,
-            t_new(),
-            stepsize(),
-            q_new_
-        );
     }
 }
 

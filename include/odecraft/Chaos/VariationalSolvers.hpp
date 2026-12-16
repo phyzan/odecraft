@@ -102,31 +102,27 @@ an ode system of VarSD<SD>, whose Jacobian is
     [ dJ/dq * delta_q     J ]
 
 The main system computes each piece its own way: f and J*delta_q with rhs_and_JdotV, J and
-dJ/dq*delta_q with jac_and_gradJdotV, which by default call rhs, JdotV, jac and gradJdotV. Its scale
-is that of the main system, for the main state and its variation alike: the deviation is a
-displacement of the main state, in its units.
+dJ/dq*delta_q with jac_and_gradJdotV, which by default call rhs, JdotV, jac and gradJdotV. So any
+finite differences are the main system's, with steps that it chooses.
 */
 template<typename T, typename SD, typename OdeSys>
-class VariationalOdeSystem : public BaseOdeSystem<VariationalOdeSystem<T, SD, OdeSys>, T, VarSD<SD>>{
-    static_assert(traits::isOdeSystem<OdeSys, T, SD>, "The main system `OdeSys` is not an ode system of T and SD (see BaseOdeSystem)");
+class VariationalOdeSystem : public OdeSystem<VariationalOdeSystem<T, SD, OdeSys>, T, VarSD<SD>>{
+    static_assert(traits::isOdeSystem<OdeSys, T, SD>, "The main system `OdeSys` is not an ode system of T and SD (see OdeSystem)");
 public:
-    using Base = BaseOdeSystem<VariationalOdeSystem<T, SD, OdeSys>, T, VarSD<SD>>;
+    using Base = OdeSystem<VariationalOdeSystem<T, SD, OdeSys>, T, VarSD<SD>>;
     using State = typename Base::State;
     using RhsState = typename Base::RhsState;
-    using RealState = typename Base::RealState;
     using JacMat = typename Base::JacMat;
 
-    explicit VariationalOdeSystem(OdeSys main) :
-        Base(RealState{.main = main.scale(), .variation = main.scale()}),
-        main_(std::move(main)) {}
+    explicit VariationalOdeSystem(OdeSys main) : main_(std::move(main)) {}
 
     // (f, J*delta_q)
-    void    rhs(RhsState& out, const T& t, const State& q) const noexcept(!::ode::detail::rhs_may_throw) {
+    void    rhs(RhsState& out, const T& t, const State& q) const {
         main_.rhs_and_JdotV(out.main, out.variation, t, q.main, q.variation);
     }
 
     // [[J, 0], [dJ/dq*delta_q, J]], as JacMat stores it: {J, dJ/dq*delta_q}
-    void    jac(JacMat& out, const T& t, const State& q) const noexcept(!::ode::detail::rhs_may_throw) {
+    void    jac(JacMat& out, const T& t, const State& q) const {
         main_.jac_and_gradJdotV(out[0], out[1], t, q.main, q.variation);
     }
 
@@ -200,7 +196,6 @@ private:
     static State normalized_ics(State q0);
 
     State flag_state_; // the state at the last renormalization time, normalized, until ReAdjust applies it
-    worker_t<State> ycurrent_scratch_; // the current state, for stretching_number
     T period_;
     T t_next_; // the next time at which to renormalize
     T t_last_;

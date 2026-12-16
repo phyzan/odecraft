@@ -60,7 +60,7 @@ public:
         // ------------- Main constructor -------------
         std::tuple<T, int> data1, // {accuracy, direction} for Obj1
         std::tuple<T, int> data2, // {accuracy, direction} for Obj2
-        real_state_t<T, SD> scale, // the typical size of each coordinate
+        const state_t<T, SD>& proto, // any state of the system, for its shape
         Args&&... args) // arguments to be forwardes into `Solver`
         // ---------------------------------------------
         : Base(
@@ -68,7 +68,7 @@ public:
                 ObjFunData{Obj1<T>{}, std::get<0>(data1), std::get<1>(data1)},
                 ObjFunData{Obj2<T>{}, std::get<0>(data2), std::get<1>(data2)},
             },
-            MyOde<T, SD>{MyOdeRhs{}, std::move(scale)}, // ODE to be forwarded into `Solver`
+            MyOde<T, SD>{MyOdeRhs{}, proto}, // ODE to be forwarded into `Solver`
             std::forward<Args>(args)... // the rest of the arguments to be forwarded into `Solver`
         ) {}
 };
@@ -86,7 +86,6 @@ int main(){
 
     State q0 = {T{0.0}, T{5.0}}; // initial conditions
     State tol = {T{1e-6}, T{1e-6}}; // per component error tolerance
-    State scale = {T{1}, T{1}}; // the typical size of each coordinate
 
 
     // Using the `MySolver` class
@@ -95,7 +94,7 @@ int main(){
         auto solver = MySolver<tags::RK45, T, SD>{
             {T{0.0}, 1},
             {T{0.0}, 1},
-            scale, // the typical size of each coordinate
+            q0, // any state of the system, for its shape
             T{0.0}, // initial time
             q0, // initial state
             tol, // relative tolerance
@@ -145,7 +144,7 @@ int main(){
                         out[0] = q[1];
                         out[1] = -q[0];
                     },
-                    scale // the typical size of each coordinate
+                    q0 // any state of the system, for its shape
                 ),
             T{0.0}, // initial time
             q0, // initial state
@@ -177,7 +176,7 @@ int main(){
                 .ftol=T{0.0},
                 .dir=1,
             },
-            MyOde<T, SD>{MyOdeRhs{}, scale},
+            MyOde<T, SD>{MyOdeRhs{}, q0},
             T{0.0}, // initial time
             q0, // initial state
             tol, // relative tolerance
@@ -203,7 +202,7 @@ int main(){
         SingleStaticEventStepper<tags::RK45, T, SD, MyOde<T, SD>, ode::SolverPolicy::Static, Obj1<T>> solver(
             Obj1<T>{},
             0,
-            MyOde<T, SD>{MyOdeRhs{}, scale},
+            MyOde<T, SD>{MyOdeRhs{}, q0},
             T{0.0}, // initial time
             q0, // initial state
             tol, // relative tolerance

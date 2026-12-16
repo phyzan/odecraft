@@ -31,7 +31,7 @@
 #endif
 #include <odecraft/Contracts/DenseDescriptor.hpp>
 #include <odecraft/Chaos/VariationalContract.hpp>
-#include <odecraft/OdeSystem/OdeSystem.hpp>
+#include <odecraft/OdeSystem/Factory.hpp>
 
 #include "Roots.hpp"
 #include "Vector.hpp"

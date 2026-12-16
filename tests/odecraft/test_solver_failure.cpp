@@ -90,6 +90,25 @@ TEMPLATE_TEST_CASE("A solver that diverges stops on its last good state", "[fail
     });
 }
 
+TEMPLATE_TEST_CASE("An exception of the Rhs leaves the solver stopped on its last good state", "[failure]", ODECRAFT_TEST_SCALARS){
+    using T = TestType;
+    for_each_stepper_and_kind([]<typename Stepper, typename SD>(){
+        const auto q0 = Oscillator::at<SD>(T(0));
+        const auto tols = uniform_tolerances<SD, T>(q0, T(1e-3));
+        auto solver = ode::getSolver<SD, SolverPolicy::Static>(Stepper{},
+            ode::define_ode_system<T, SD>([](rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q){
+                if (t > T(0.5)){
+                    throw std::domain_error("past the domain of the Rhs");
+                }
+                Oscillator::Rhs(out, t, q);
+            }, uniform_like<SD, T>(q0, T(1))), T(0), q0, tols.rtol, tols.atol, T(0), T(0.1), T(0.01));
+        CHECK_THROWS_AS(solver.advance_until(T(2)), std::domain_error);
+        CHECK(solver.status() == StepperStatus::Interrupted);
+        check_collapsed<SD>(solver);
+        CHECK(ode::all_are_finite<T, SD>(solver.vector_new()));
+    });
+}
+
 TEMPLATE_TEST_CASE("A stopped solver interpolates nowhere but at its last state", "[failure][interpolation]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     for_each_stepper_and_kind([]<typename Stepper, typename SD>(){

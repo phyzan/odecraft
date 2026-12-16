@@ -43,6 +43,10 @@ using cache_t = std::conditional_t<
     const F,
     const F&>;
 
+
+template<typename... F>
+using buffer_t = std::tuple<F&...>;
+
 // SD is a System Descriptor throughout, ST and RD the State Descriptors of its states and its rhs.
 
 // ============ Generic aliases ============
@@ -137,16 +141,6 @@ concept isMaskFunc = isRhsFunc<F, T, State, State>;
 
 
 namespace detail{
-
-// Whether user callbacks (Rhs, Jac, event functions, masks) may throw: define ODECRAFT_RHS_THROWS
-// to allow it. Otherwise the solvers' Rhs wrappers and their steps are noexcept, so a callback
-// that throws terminates the program, and the compiler can drop the unwinding paths around every
-// call into it.
-#ifdef ODECRAFT_RHS_THROWS
-inline constexpr bool rhs_may_throw = true;
-#else
-inline constexpr bool rhs_may_throw = false;
-#endif
 
 template<typename F, int Order, typename T, typename SD>
 concept supportsDualsAt = isRhsFunc<F, T, dual_state_t<T, SD, Order>, dual_rhs_t<T, SD, Order>>;

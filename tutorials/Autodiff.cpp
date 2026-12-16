@@ -95,7 +95,8 @@ int main(){
     std::cout << " (This might take too long if compiled in debug mode)" << std::endl;
     test_solver(define_ode_system<double, SD>(LorenzSimple{}, scale), "Finite differences for Jacobian");
     test_solver(define_stiff_ode_system<double, SD>(LorenzSimple{}, LorenzJacobian{}, scale), "Exact Jacobian");
-    test_solver(define_generic_ode_system<double, SD>(LorenzAutodiff{}, scale), "Automatic differentiation for Jacobian");
+    // Nothing to difference, so no scale: any state will do, for its shape
+    test_solver(define_generic_ode_system<double, SD>(LorenzAutodiff{}, State{}), "Automatic differentiation for Jacobian");
 
 }
 

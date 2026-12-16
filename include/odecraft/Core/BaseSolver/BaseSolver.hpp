@@ -118,9 +118,10 @@ protected:
     /**
      * @brief Perform one adaptive integration step, returning a StepResult.
      * @note Writes the new vector to y_new, which may be q_old_ itself (see BaseSolver::take_step),
-     *       so it must not read vector_old() or interpolate. noexcept unless ODECRAFT_RHS_THROWS is defined.
+     *       so it must not read vector_old() or interpolate. It may throw, as the Rhs may, unless
+     *       it is declared noexcept (see BaseSolver::adapt_it).
      */
-    auto adapt_impl(T& /*t_new*/, T& /*habs_new*/, state_t<T, SD>& /*y_new*/, const T& /*t*/, const T& /*habs*/, const state_t<T, SD>& /*q*/) noexcept(!detail::rhs_may_throw) {
+    auto adapt_impl(T& /*t_new*/, T& /*habs_new*/, state_t<T, SD>& /*y_new*/, const T& /*t*/, const T& /*habs*/, const state_t<T, SD>& /*q*/) {
         static_assert(sizeof(T) == 0, "StepperHook::adapt_impl not implemented");
     }
 
@@ -190,12 +191,11 @@ public:
     // -------------- ODE system properties ----------------
     // jac(out, t, q) is the Jacobian of OdeSys, whichever way OdeSys computes it.
     // jac(out, t, q, dq) and jac_approx are always finite differences, with the steps dq, a state in
-    // the units of q, or those that the scale of OdeSys sets.
-    void                 rhs(RhsState& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw);
-    void                 jac(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw);
-    void                 jac(JacMat& out, const T& t, const State& q, const State& dq) const noexcept(!detail::rhs_may_throw);
-    void                 jac_approx(JacMat& out, const T& t, const State& q) const noexcept(!detail::rhs_may_throw);
-    void                 jac_approx(JacMat& out, const T& t, const State& q, const State& dq) const noexcept(!detail::rhs_may_throw);
+    // the units of q.
+    void                 rhs(RhsState& out, const T& t, const State& q) const;
+    void                 jac(JacMat& out, const T& t, const State& q) const;
+    void                 jac(JacMat& out, const T& t, const State& q, const State& dq) const;
+    void                 jac_approx(JacMat& out, const T& t, const State& q, const State& dq) const;
     // -----------------------------------------------------
 
     // ACCESSORS
@@ -488,6 +488,11 @@ protected:
 
     inline const OdeSys& ode_system() const {return ode_sys_;}
 
+    /// @brief A scratch state, for what is computed between steps, such as the current state. Many
+    /// methods overwrite it, so it is never handed to the user (e.g. to an observer, which may call
+    /// any of them), nor used in a step or in local_interp_impl().
+    inline const worker_t<State>& y_scratch() const {return y_scratch_;}
+
     void        set_status(StepperStatus new_status);
 
     /// @brief Print a warning that the solver is dead.
@@ -588,6 +593,10 @@ private:
     size_t          step_count_ = 0;
     int             direction_ = 1;
     StepperStatus   status_ = StepperStatus::NewStep;
+
+    // Scratch, for what is computed between steps (see y_scratch())
+    worker_t<State>    y_scratch_;
+    worker_t<RhsState> f0_scratch_, f1_scratch_;
 };
 
 

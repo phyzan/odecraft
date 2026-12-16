@@ -306,7 +306,7 @@ TEST_CASE("Each kind of ode system carries its Jacobian policy", "[toolkit][conc
 
     // The factory chooses the kind, and with it how the Jacobian is computed
     using ApproxSys = decltype(ode::define_ode_system<T, SD>(Generic{}, scale));
-    using GenericSys = decltype(ode::define_generic_ode_system<T, SD>(Generic{}, scale));
+    using GenericSys = decltype(ode::define_generic_ode_system<T, SD>(Generic{}, Oscillator::at<SD>(T(0))));
     using ExactSys = decltype(ode::define_stiff_ode_system<T, SD>(Plain{}, JacOf<OscillatorWithJac<T, SD>>{}, scale));
     STATIC_REQUIRE(has_findiff_jac<ApproxSys>);
     STATIC_REQUIRE(has_autodiff_jac<GenericSys>);
@@ -349,7 +349,7 @@ TEST_CASE("Callables are classified by the concepts the solvers constrain on", "
     STATIC_REQUIRE_FALSE(ode::isArray<int, T>);
 }
 
-TEST_CASE("The ode system factories hold the Rhs and scale of a system", "[toolkit]"){
+TEST_CASE("The ode system factories make systems of callables", "[toolkit]"){
     using T = double;
     using SD = StaticSize<2>;
     using State = state_t<T, SD>;
@@ -362,13 +362,13 @@ TEST_CASE("The ode system factories hold the Rhs and scale of a system", "[toolk
     CHECK(same_state<SD>(out, make_rhs<SD, T>({2, -1})));
     CHECK(same_state<SD>(system.scale(), scale));
 
-    // Every kind differences the Rhs alike, and the generic one also differentiates it
+    // One differences the Rhs, and the generic one differentiates it
     auto J_exact = make_jacmat<SD, T>(State{1, 2});
     Oscillator::jacobian<SD, T>(J_exact);
     auto J = J_exact;
     system.jac(J, 0.0, State{1, 2});
     CHECK_THAT(max_matrix_error(J, J_exact, 2), IsAtMost(1e-6));
-    ode::define_generic_ode_system<T, SD>(rhs, scale).jac(J, 0.0, State{1, 2});
+    ode::define_generic_ode_system<T, SD>(rhs, State{}).jac(J, 0.0, State{1, 2});
     CHECK(max_matrix_error(J, J_exact, 2).value == 0);
 
     // A null Jacobian falls back to differences
@@ -377,8 +377,59 @@ TEST_CASE("The ode system factories hold the Rhs and scale of a system", "[toolk
     stiff.jac(J, 0.0, State{1, 2});
     CHECK_THAT(max_matrix_error(J, J_exact, 2), IsAtMost(1e-6));
 
+    // The generic system takes the Rhs on states of any element type
+    const auto generic = ode::define_generic_ode_system<T, SD>(rhs, State{});
+    std::array<float, 2> out_f{};
+    generic.rhs(out_f, 0.0, std::array<float, 2>{1, 2});
+    CHECK(out_f == std::array<float, 2>{2, -1});
+
     // scale must be positive in every coordinate
     CHECK_THROWS_AS((ode::define_ode_system<T, SD>(rhs, uniform_like<SD, T>(State{1, 0}, T(0)))), std::logic_error);
+}
+
+/// @brief The oscillator written on the interface itself, with every derivative by differences.
+template<typename T, typename SD>
+struct OwnOscillator : ode::OdeSystem<OwnOscillator<T, SD>, T, SD>, ode::sys::FinDiffTrait<OwnOscillator<T, SD>, T, SD> {
+    using FinDiff = ode::sys::FinDiffTrait<OwnOscillator<T, SD>, T, SD>;
+    using FinDiff::FinDiff;
+    using FinDiff::jac, FinDiff::JdotV, FinDiff::gradJdotV;
+
+    void rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Oscillator::Rhs(out, t, q); }
+};
+
+/// @brief The oscillator as an autonomous system, with no more than the interface asks for.
+template<typename T, typename SD>
+struct AutonomousOscillator : ode::AutonomousOdeSystem<AutonomousOscillator<T, SD>, T, SD> {
+    void rhs_auto(rhs_t<T, SD>& out, const state_t<T, SD>& q) const { Oscillator::Rhs(out, T(0), q); }
+    void jac_auto(jacmat_t<T, SD>& J, const state_t<T, SD>& /*q*/) const { Oscillator::jacobian<SD, T>(J); }
+};
+
+TEST_CASE("A system of the user's own is integrated like the ready-made ones", "[toolkit][concepts]"){
+    using T = double;
+    for_each_type<StateKinds<2>>([]<typename SD>(){
+        DYNAMIC_SECTION(kind_name<SD>){
+            const auto q0 = Oscillator::at<SD>(T(0));
+            auto J_exact = make_jacmat<SD, T>(q0);
+            Oscillator::jacobian<SD, T>(J_exact);
+            const auto check = [&](const auto& system){
+                STATIC_REQUIRE(ode::traits::isOdeSystem<std::remove_cvref_t<decltype(system)>, T, SD>);
+                const auto tol = uniform_tolerances<SD, T>(q0, T(1e-9));
+                // The virtual interface reaches the Jacobian too, by the system and by explicit steps
+                const auto solver = ode::make_vsolver<SD>(tags::RK45{}, system, T(0), q0, tol.rtol, tol.atol);
+                REQUIRE(solver->do_advance_until(T(1)));
+                CHECK_THAT(max_error<SD>(solver->get_new_vector(), Oscillator::at<SD>(solver->get_new_time())), IsAtMost(1e-6));
+                auto J = J_exact;
+                solver->get_jac(J, T(0), q0);
+                CHECK_THAT(max_matrix_error(J, J_exact, 2), IsAtMost(1e-6));
+                solver->get_jac(J, T(0), q0, uniform_like<SD, T>(q0, T(1e-3)));
+                CHECK_THAT(max_matrix_error(J, J_exact, 2), IsAtMost(1e-6));
+            };
+            check(OwnOscillator<T, SD>(uniform_like<SD, T>(q0, T(1))));
+            STATIC_REQUIRE(ode::traits::isAutonomousSystem<AutonomousOscillator<T, SD>, T, SD>);
+            STATIC_REQUIRE_FALSE(ode::traits::isAutonomousSystem<OwnOscillator<T, SD>, T, SD>);
+            check(AutonomousOscillator<T, SD>{});
+        }
+    });
 }
 
 TEST_CASE("cache_t and scratch_t copy what is cheap and refer to the rest", "[toolkit]"){

@@ -9,7 +9,6 @@ option(ODECRAFT_RK4_DENSE "Enable accurate RK4 dense output for the RK4 solver (
 option(ODECRAFT_NO_WARN "Disable ODE solver console warnings" OFF)
 option(ODECRAFT_NO_NAN_CHECK "Disable NaN/inf checks on solver output for performance" OFF)
 option(ODECRAFT_USE_LAZY_MPREAL "Compile ode::crafted's mpreal_t as lazex::LazyType<mpfr::mpreal> instead of plain mpfr::mpreal" ON)
-option(ODECRAFT_RHS_THROWS "Allow Rhs and the other user callbacks to throw (otherwise the solvers call them noexcept)" OFF)
 option(ODECRAFT_BUILD_CRAFTED "Build the pre-compiled ode::crafted library (ON by default only when odecraft is the top-level project)" ${PROJECT_IS_TOP_LEVEL})
 option(DEBUG "Enable debug build (-O0 -g3, asserts enabled) instead of the optimized release build" OFF)
 option(ODECRAFT_BUILD_TESTS "Build the Catch2 test suite in tests/ (fetches Catch2 unless it is installed)" OFF)
@@ -43,7 +42,6 @@ target_compile_definitions(odecraft INTERFACE
     $<$<BOOL:${ODECRAFT_NO_WARN}>:ODECRAFT_NO_WARN>
     $<$<BOOL:${ODECRAFT_NO_NAN_CHECK}>:ODECRAFT_NO_NAN_CHECK>
     $<$<BOOL:${ODECRAFT_USE_LAZY_MPREAL}>:ODECRAFT_USE_LAZY_MPREAL>
-    $<$<BOOL:${ODECRAFT_RHS_THROWS}>:ODECRAFT_RHS_THROWS>
 )
 
 # Building odecraft itself without ode::crafted: there are no sources to export, so a target

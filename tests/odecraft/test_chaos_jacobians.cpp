@@ -14,11 +14,12 @@ using ode::SolverPolicy;
 using ode::contracts::VarSD;
 
 /// @brief The nonlinear system as an ode system of its own, with its exact Jacobian, and J*v from it:
-/// only dJ/dq*v is left to the differences of BaseOdeSystem.
+/// only dJ/dq*v is left to the differences of a FinDiffTrait.
 template<typename T, typename SD>
-struct CustomNonlinear : ode::BaseOdeSystem<CustomNonlinear<T, SD>, T, SD> {
-    using Base = ode::BaseOdeSystem<CustomNonlinear<T, SD>, T, SD>;
-    using Base::Base;
+struct CustomNonlinear : ode::OdeSystem<CustomNonlinear<T, SD>, T, SD>, ode::sys::FinDiffTrait<CustomNonlinear<T, SD>, T, SD> {
+    using FinDiff = ode::sys::FinDiffTrait<CustomNonlinear<T, SD>, T, SD>;
+    using FinDiff::FinDiff;
+    using FinDiff::gradJdotV;
 
     void rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Nonlinear::Rhs(out, t, q); }
     void jac(jacmat_t<T, SD>& J, const T& t, const state_t<T, SD>& q) const { Nonlinear::jacobian<SD, T>(J, t, q); }

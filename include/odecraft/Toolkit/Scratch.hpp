@@ -110,21 +110,4 @@ private:
     [[no_unique_address]] mutable storage_t state_;
 };
 
-
-namespace detail{
-
-// In place of a worker, or a member, that a configuration never uses
-struct no_scratch{};
-
-template<bool Enabled, typename State>
-using scratch_if = std::conditional_t<Enabled, worker_t<State>, no_scratch>;
-
-// A State that a configuration keeps from one call to the next, where a worker would hand out a
-// blank one if it is trivially copyable: e.g. the duals of the variables, whose derivatives are set
-// once. Declared mutable where const functions write it.
-template<bool Enabled, typename State>
-using concrete_if = std::conditional_t<Enabled, State, no_scratch>;
-
-} // namespace ode::detail
-
 } // namespace ode

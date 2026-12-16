@@ -39,6 +39,15 @@ jacmat_t<T, SD> exact_jacobian(){
     return J;
 }
 
+/// @brief The steps that a system with scale in every coordinate chooses at the sample point.
+template<typename SD, typename T>
+state_t<T, SD> steps_of(double scale){
+    const auto q = sample_point<SD, T>();
+    auto dq = q;
+    ode::fill_findiff_steps<T, SD>(dq, q, uniform_like<SD, T>(q, T(scale)));
+    return dq;
+}
+
 /// @brief The accuracy of a central difference with steps of cbrt(epsilon), where its truncation
 /// and its roundoff over the step meet: epsilon^(2/3).
 template<typename T>
@@ -187,7 +196,7 @@ TEMPLATE_TEST_CASE("A null nullable Jacobian falls back to differences", "[jacob
             CHECK_THAT(max_matrix_error(J, exact_jacobian<SD, T>(), 2), IsAtMost(difference_accuracy<T>()));
 
             auto J_approx = J;
-            solver.jac_approx(J_approx, sample_time<T>(), sample_point<SD, T>());
+            solver.jac_approx(J_approx, sample_time<T>(), sample_point<SD, T>(), steps_of<SD, T>(default_scale));
             CHECK(max_matrix_error(J, J_approx, 2).value == 0);
         }
     });
@@ -204,7 +213,7 @@ TEMPLATE_TEST_CASE("Without a Jacobian or autodiff the system is differenced wit
                 auto J = make_jacmat<SD, T>(q);
                 solver.jac(J, sample_time<T>(), q);
                 auto J_approx = J;
-                solver.jac_approx(J_approx, sample_time<T>(), q);
+                solver.jac_approx(J_approx, sample_time<T>(), q, steps_of<SD, T>(scale));
                 CHECK(max_matrix_error(J, J_approx, 2).value == 0);
                 return J;
             };

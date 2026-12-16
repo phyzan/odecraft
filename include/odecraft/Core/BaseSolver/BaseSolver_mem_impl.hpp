@@ -72,7 +72,17 @@ bool BaseSolver<Derived, T, SD, OdeSys, SP>::generic_advance_until(
 
 
     bool success;
-    auto evolve = [&](State& worker) XDIFF_LAMBDA_INLINE -> bool {
+    auto evolve = [&]() XDIFF_LAMBDA_INLINE -> bool {
+        // What the observer is handed, if there is one: a state of its own, expensive as it is for
+        // heap-allocated states, and not the scratch of the solver, which the observer could
+        // overwrite by calling one of the solver's methods.
+        [[maybe_unused]] auto worker = [&](){
+            if constexpr (isObserver<Callable, T, State>){
+                return State(this->vector_new());
+            } else {
+                return nullptr;
+            }
+        }();
         bool res;
         while (
             (res = (this->is_running() && THIS->PerformStep(time)))
@@ -103,18 +113,10 @@ bool BaseSolver<Derived, T, SD, OdeSys, SP>::generic_advance_until(
         }
     };
 
-    // Safest option is to allocate a temporary here
-    // which is expensive for heap-allocated workers.
-    // However the item is not discarded immediately
-    // after use in evolve(), as it is passed in the observer,
-    // so using a pre-allocated scratch could have unexpected results
-    // if the observer calls one of the solver's methods.
-    State work(this->vector_new());
-
     if constexpr (!explicit_steps){
-        return evolve(work);
+        return evolve();
     } else if (!has_checkpoints){
-        return evolve(work);
+        return evolve();
     } else if (t_dual*d > time*d){
         // a.t.p. t_dual is the last element of `checkpoints`
         throw std::runtime_error(GetStr("Invalid extra steps: last extra step is ", t_dual, " but target time is ", time, ". Extra steps must be in the same direction and between the current time and the target time."));
@@ -135,7 +137,7 @@ bool BaseSolver<Derived, T, SD, OdeSys, SP>::generic_advance_until(
         }
 
         if (this->t() != time && success){
-            return evolve(work);
+            return evolve();
         } else{
             return success;
         }
@@ -156,7 +158,7 @@ BoxedInterp<T, SD> BaseSolver<Derived, T, SD, OdeSys, SP>::generic_interpolate_u
     // leaving the chain permanently past its own end.
     pbox::Box<LinkedInterpolator<T, SD>> interp;
     {
-        State y(this->vector_new());
+        decltype(auto) y = y_scratch_.get();
         THIS->FillCurrentState(y);
         interp = pbox::make_box<LinkedInterpolator<T, SD>>(this->t(), y);
     }

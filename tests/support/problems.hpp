@@ -8,7 +8,7 @@
  * A problem is a struct with an Rhs(out, t, q), and maybe a Jac(J, t, q). One written with `auto`
  * parameters can be called on dual numbers, so as_system makes it a GenericOdeSystem, whose
  * Jacobian is by automatic differentiation. The *WithJac variants become StiffOdeSystems, with
- * the Jacobian given, and the Plain* variants, which pin the state type, plain OdeSystems, with
+ * the Jacobian given, and the Plain* variants, which pin the state type, FinDiffOdeSystems, with
  * the Jacobian by finite differences.
  */
 
@@ -211,8 +211,8 @@ concept HasJac = requires(const Problem& p, jacmat_t<T, SD>& J, const T& t, cons
 
 /**
  * @brief The ode::OdeSystem of a problem, for the states shaped like `like`, with scale in every
- *  coordinate: a StiffOdeSystem if it has a Jac, a GenericOdeSystem if its Rhs takes duals, an
- *  OdeSystem otherwise. An ode::OdeSystem is returned unchanged.
+ *  coordinate: a StiffOdeSystem if it has a Jac, a GenericOdeSystem if its Rhs takes duals, a
+ *  FinDiffOdeSystem otherwise. An ode::OdeSystem is returned unchanged.
  */
 template<typename SD, typename T, typename Problem>
 auto as_system(Problem problem, const state_t<T, SD>& like, const T& scale = T(default_scale)){
@@ -220,11 +220,11 @@ auto as_system(Problem problem, const state_t<T, SD>& like, const T& scale = T(d
         return problem;
     } else {
         using Rhs = RhsOf<Problem>;
-        auto scale_state = uniform_like<SD, T>(like, scale);
+        [[maybe_unused]] auto scale_state = uniform_like<SD, T>(like, scale);
         if constexpr (HasJac<Problem, T, SD>){
             return ode::define_stiff_ode_system<T, SD>(Rhs{problem}, JacOf<Problem>{problem}, std::move(scale_state));
         } else if constexpr (ode::supportsDualRhs<Rhs, 1, T, SD> && ode::supportsDirDualRhs<Rhs, T, SD>){
-            return ode::define_generic_ode_system<T, SD>(Rhs{std::move(problem)}, std::move(scale_state));
+            return ode::define_generic_ode_system<T, SD>(Rhs{std::move(problem)}, like);
         } else {
             return ode::define_ode_system<T, SD>(Rhs{std::move(problem)}, std::move(scale_state));
         }
@@ -244,8 +244,8 @@ using system_of = typename std::remove_cvref_t<Solver>::ode_system_type;
 template<typename Sys>
 inline constexpr bool has_autodiff_jac = false;
 
-template<typename T, typename SD, typename Rhs, typename Derived>
-inline constexpr bool has_autodiff_jac<ode::GenericOdeSystem<T, SD, Rhs, Derived>> = true;
+template<typename T, typename SD, typename Rhs>
+inline constexpr bool has_autodiff_jac<ode::GenericOdeSystem<T, SD, Rhs>> = true;
 
 /// @brief Whether a system holds a Jacobian of the user's, which may be nullable.
 template<typename Sys>

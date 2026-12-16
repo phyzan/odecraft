@@ -12,7 +12,7 @@ namespace ode::chaos{
 template<typename Stepper, typename T, typename SD, typename OdeSys, SolverPolicy SP, typename Derived>
 VariationalSolver<Stepper, T, SD, OdeSys, SP, Derived>::VariationalSolver(OdeSys ode, T t0, State q0, T period, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir, EventList<T, State> events) :
     Base(VariationalOdeSystem<T, SD, OdeSys>(std::move(ode)), t0, normalized_ics(std::move(q0)), std::move(rtol), std::move(atol), min_step, max_step, stepsize, dir, std::move(events)),
-    flag_state_(this->vector_ics()), ycurrent_scratch_(this->vector_ics()), period_(period), t_next_(t0+period*dir), t_last_(t0) {
+    flag_state_(this->vector_ics()), period_(period), t_next_(t0+period*dir), t_last_(t0) {
 
     if (period <= 0){
         throw std::runtime_error("The renormalization period must be positive");
@@ -50,7 +50,7 @@ T VariationalSolver<Stepper, T, SD, OdeSys, SP, Derived>::stretching_number() co
         return T(0);
     }
     // TODO : cache the stretching number, since calling fill_current_vector interpolates every time.
-    decltype(auto) q = ycurrent_scratch_.get();
+    decltype(auto) q = this->y_scratch().get();
     THIS->FillCurrentState(q);
     return log(detail::state_norm<T, SD>(q.variation));
 }

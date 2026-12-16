@@ -102,7 +102,6 @@ CMake options that toggle preprocessor macros across the library and its bundled
 | `ODECRAFT_NO_NAN_CHECK` | Disable NaN/inf checks on solver output, for performance. |
 | `DEBUG` | Debug build: `-O0 -g3 -ggdb3 -fno-omit-frame-pointer -UNDEBUG` (asserts enabled), instead of the default optimized release build (`-O3 -DNDEBUG`, LTO where supported). Also triggered by `-DCMAKE_BUILD_TYPE=Debug`. |
 | `ODECRAFT_BUILD_CRAFTED` | Build the API for the `ode::crafted` namespace. Defaults to `ON` when configuring odecraft directly, `OFF` when pulled in via `add_subdirectory` by another project. |
-| `ODECRAFT_RHS_THROWS` | Allow `Rhs` and `Jac` to throw: the exception then propagates out of the stepping call. **Off by default**. See the [ODE system](#the-ode-system-odesys) section. |
 | `ODECRAFT_USE_LAZY_MPREAL` | Compile `ode::crafted`'s `mpreal_t` as `lazex::LazyType<mpfr::mpreal>` instead of plain `mpfr::mpreal`. The lazy wrapper elides temporaries in compound expressions, a large win for MPFR where every temporary is a heap allocation. **On by default**; turn it off for plain `mpfr::mpreal`. Either way the type is spelled `mpreal_t`, so nothing else in your code changes. |
 
 For example, the `ode::crafted` namespace can be built with the following command:
@@ -114,7 +113,6 @@ cmake -S . -B build \
   -DODECRAFT_NO_WARN=ON \
   -DODECRAFT_NO_NAN_CHECK=ON \
   -DODECRAFT_USE_LAZY_MPREAL=ON \
-  -DODECRAFT_RHS_THROWS=OFF \
   -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
@@ -162,10 +160,9 @@ int main(){
     State rtol = {1e-9, 1e-9, 1e-9};
     State atol = {1e-12, 1e-12, 1e-12};
 
-    // The ODE system: generic, so its Jacobian is by automatic differentiation. scale is the typical
-    // size of each coordinate, for finite differences (see "The ODE system")
-    State scale = {10, 10, 10};
-    const auto lorenz = ode::define_generic_ode_system<T, SD>(Lorenz{}, scale);
+    // The ODE system: generic, so its Jacobian is by automatic differentiation. It takes any state
+    // of the system, for its shape (see "The ODE system")
+    const auto lorenz = ode::define_generic_ode_system<T, SD>(Lorenz{}, y0);
 
     T min_step{0}; // no minimum
     T max_step{0}; // no maximum
@@ -241,45 +238,62 @@ int main(){
 
 ## The ODE system: `OdeSys`
 
-Every solver takes its ODE system as its first argument, and its type as the template parameter `OdeSys`. An `OdeSys` is any class that derives from `ode::BaseOdeSystem<OdeSys, T, SD>` (in `<odecraft/OdeSystem/OdeSystem.hpp>`), passing itself as the first template argument, and defines the one member the base leaves out: the Rhs, `rhs(out, t, q)`.
-
-The base takes `scale` in its constructor and provides the rest:
-
-- the aliases `State`, `RhsState`, `RealState` and `JacMat`;
-- the Jacobian, `jac(J, t, q)`, by central finite differences (`J(i, j) = df_i/dq_j`), and `jac_approx`, which always uses finite differences;
-- `JdotV(out, t, q, v)`, the derivative `J*v` of the Rhs along a state `v`, and `gradJdotV(B, t, q, v)`, the Jacobian `dJ/dq*v` of `J*v`, both by finite differences, and `rhs_and_JdotV` and `jac_and_gradJdotV`, which compute them together with `f` and `J` and which the variational solvers call. By default they call the separate methods, but a system that can optimize the joint operations could override them.
-- `scale()`, and the scratch buffers that the finite differences and the solvers share (`state_buffers()`, `rhs_buffers()`).
-
-```cpp
-struct Oscillator : ode::BaseOdeSystem<Oscillator, T, SD> {
-    using BaseOdeSystem::BaseOdeSystem; // Oscillator sys(scale);
-
-    void rhs(RhsState& out, const T& /*t*/, const State& q) const {
-        out[0] = q[1];
-        out[1] = -q[0];
-    }
-};
-```
-
-If the class leaves out `rhs`, compilation stops at a static assertion. A class with a better Jacobian defines its own `jac(J, t, q)` as well, and likewise its own `JdotV` and `gradJdotV`. Each replaces the base's one everywhere, and `jac_approx` stays available as a fallback. Only the implicit steppers (BDF) and the variational solvers use the Jacobian.
+Every solver takes its ODE system as its first argument, and its type as the template parameter `OdeSys`. Most problems need no class for it: a factory makes the system out of a callable Rhs, `rhs(out, t, q)`.
 
 ### Ready-made systems
 
-For the common cases, three systems built this way wrap a callable Rhs, each made by a factory of its own:
+The factories are in `<odecraft/OdeSystem/Factory.hpp>`, and differ in how the system computes its derivatives, which only the implicit steppers (BDF) and the variational solvers use:
 
-| System | Factory | Jacobian |
-|--------|---------|----------|
-| `ode::OdeSystem<T, SD, Rhs>` | `ode::define_ode_system<T, SD>(rhs, scale)` | by central finite differences |
-| `ode::GenericOdeSystem<T, SD, Rhs>` | `ode::define_generic_ode_system<T, SD>(rhs, scale)` | by automatic differentiation |
-| `ode::StiffOdeSystem<T, SD, Rhs, Jac>` | `ode::define_stiff_ode_system<T, SD>(rhs, jac, scale)` | the one given, `jac(J, t, q)`. A nullable `jac` (e.g. a `std::function`) that is null falls back to finite differences |
+| Factory | System | Jacobian |
+|---------|--------|----------|
+| `ode::define_ode_system<T, SD>(rhs, scale)` | `ode::FinDiffOdeSystem<T, SD, Rhs>` | by central finite differences |
+| `ode::define_generic_ode_system<T, SD>(rhs, proto)` | `ode::GenericOdeSystem<T, SD, Rhs>` | by automatic differentiation |
+| `ode::define_stiff_ode_system<T, SD>(rhs, jac, scale)` | `ode::StiffOdeSystem<T, SD, Rhs, Jac>` | the one given, `jac(J, t, q)`, which writes `J(i, j) = df_i/dq_j`. A nullable `jac` (e.g. a `std::function`) that is null falls back to finite differences |
 
-The Rhs of a `GenericOdeSystem` must be written with `auto` parameters, as `Lorenz` above: it is called on dual numbers, of order 1 and directional ones, and a static assertion says so when it cannot be.
+```cpp
+auto oscillator = ode::define_ode_system<T, SD>([](auto& dq_dt, const auto& /*t*/, const auto& q){
+    dq_dt[0] = q[1];
+    dq_dt[1] = -q[0];
+}, scale);
+```
+
+The Rhs of a `GenericOdeSystem` must be written with `auto` parameters, as `Lorenz` above: it is called on dual numbers, and a static assertion says so when it cannot be. Its derivatives take no steps, so instead of a scale it takes `proto`, any state of the shape of those of the system, e.g. the initial one.
 
 `scale` is the typical size of each coordinate, in the units of the coordinates, so it has the shape of a state with real elements (`ode::real_state_t<T, SD>`), and each of its elements must be positive. The steps of the finite differences are `dq_i = cbrt(eps) * max(scale_i, |q_i|)`, the step that balances truncation against roundoff in a central difference: the size of a coordinate is its own where it is large, and `scale_i` where it is near zero and its own tells nothing. A step is a displacement of the coordinates, so the steps `dq` are a state too.
 
 The tolerances `rtol` and `atol` have the same shape: both bound the error of each coordinate after a step, in its units. The error estimate of a step, an rhs-state, is weighed component by component by the error weight `atol_i + rtol_i * |q_i|`, a state: not to be confused with the system's `scale`, which only sets the steps of finite differences.
 
-By default the Rhs and the Jacobian must not throw: the steps that call them are `noexcept`, so an exception terminates the program. Build with `ODECRAFT_RHS_THROWS` to let it propagate out of the stepping call instead.
+The Rhs and the Jacobian may throw: the exception propagates out of the stepping call, and leaves the solver stopped on its last accepted state, with the status `Interrupted`, until new initial conditions are set.
+
+### A system of your own
+
+An `OdeSys` is any class that derives from the interface `ode::OdeSystem<OdeSys, T, SD>` (in `<odecraft/OdeSystem/OdeSystem.hpp>`), passing itself as the first template argument. The interface holds and computes nothing. The class defines:
+
+- `rhs(out, t, q)`, the Rhs, and `jac(J, t, q)`, its Jacobian. A system that does not depend on time can derive from `ode::AutonomousOdeSystem` instead, and define `rhs_auto(out, q)` and `jac_auto(J, q)`;
+- for the variational solvers, `JdotV(out, t, q, v)`, the derivative `J*v` of the Rhs along a state `v`, and `gradJdotV(B, t, q, v)`, the Jacobian `dJ/dq*v` of `J*v`. They call them through `rhs_and_JdotV` and `jac_and_gradJdotV`, which a system that gets both from one evaluation can override.
+
+A method that a solver needs and the class leaves out stops the compilation at a static assertion. Instead of writing the derivatives, the class can take them from a trait, in `<odecraft/OdeSystem/SystemTraits.hpp>`, by deriving from it as well:
+
+| Trait | Derivatives | Constructor |
+|-------|-------------|-------------|
+| `ode::sys::FinDiffTrait` | `jac`, `JdotV` and `gradJdotV`, by finite differences of `rhs` | `scale` |
+| `ode::sys::AutoDiffTrait` | `jac`, `JdotV`, `gradJdotV` and the two joint ones, by automatic differentiation of `rhs`, a template over the element type of its states | `proto` |
+| `ode::sys::StiffTrait` | `JdotV` and `gradJdotV`, from the `jac` of the class | `scale` |
+
+The interface and the trait both declare these methods, so a `using` says which to take:
+
+```cpp
+struct Oscillator : ode::OdeSystem<Oscillator, T, SD>, ode::sys::FinDiffTrait<Oscillator, T, SD> {
+    using FinDiff = ode::sys::FinDiffTrait<Oscillator, T, SD>;
+    using FinDiff::FinDiff; // Oscillator sys(scale);
+    using FinDiff::jac, FinDiff::JdotV, FinDiff::gradJdotV;
+
+    void rhs(ode::rhs_t<T, SD>& out, const T& /*t*/, const ode::state_t<T, SD>& q) const {
+        out[0] = q[1];
+        out[1] = -q[0];
+    }
+};
+```
 
 ## Choosing a stepper
 

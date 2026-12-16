@@ -1,5 +1,6 @@
 #pragma once
 
+#include <odecraft/OdeSystem/Factory.hpp>
 
 #include "VectorFields.hpp"
 
