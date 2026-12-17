@@ -15,10 +15,8 @@ using ode::contracts::VarSD;
 /// @brief The nonlinear system as an ode system of its own, with its exact Jacobian, and J*v from it:
 /// only dJ/dq*v is left to the differences of a FinDiffTrait.
 template<typename T, typename SD>
-struct CustomNonlinear : ode::OdeSystem<CustomNonlinear<T, SD>, T, SD>, ode::sys::FinDiffTrait<CustomNonlinear<T, SD>, T, SD> {
-    using FinDiff = ode::sys::FinDiffTrait<CustomNonlinear<T, SD>, T, SD>;
-    using FinDiff::FinDiff;
-    using FinDiff::gradJdotV;
+struct CustomNonlinear : ode::OdeSystem<CustomNonlinear<T, SD>, T, SD> {
+    explicit CustomNonlinear(real_state_t<T, SD> scale) : findiffs_(std::move(scale)) {}
 
     void rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Nonlinear::Rhs(out, t, q); }
     void jac(jacmat_t<T, SD>& J, const T& t, const state_t<T, SD>& q) const { Nonlinear::jacobian<SD, T>(J, t, q); }
@@ -27,6 +25,12 @@ struct CustomNonlinear : ode::OdeSystem<CustomNonlinear<T, SD>, T, SD>, ode::sys
         jac(J, t, q);
         SD::JD::linalg::dot(out, J, v);
     }
+    void gradJdotV(jacmat_t<T, SD>& B, const T& t, const state_t<T, SD>& q, const state_t<T, SD>& v) const {
+        findiffs_.gradJdotV([this, &t](rhs_t<T, SD>& out, const state_t<T, SD>& q_){ rhs(out, t, q_); }, nullptr, B, q, v);
+    }
+
+private:
+    ode::sys::FinDiffTrait<T, SD> findiffs_;
 };
 
 template<typename SD, typename T>

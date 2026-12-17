@@ -268,10 +268,10 @@ The Rhs and the Jacobian may throw: the exception propagates out of the stepping
 
 An `OdeSys` is any class that derives from the interface `ode::OdeSystem<OdeSys, T, SD>` (in `<odecraft/OdeSystem/OdeSystem.hpp>`), passing itself as the first template argument. The interface holds and computes nothing. The class defines:
 
-- `rhs(out, t, q)`, the Rhs, and `jac(J, t, q)`, its Jacobian. A system that does not depend on time can derive from `ode::AutonomousOdeSystem` instead, and define `rhs_auto(out, q)` and `jac_auto(J, q)`;
+- `rhs(out, t, q)`, the Rhs, and `jac(J, t, q)`, its Jacobian.
 - for the variational solvers, `JdotV(out, t, q, v)`, the derivative `J*v` of the Rhs along a state `v`, and `gradJdotV(B, t, q, v)`, the Jacobian `dJ/dq*v` of `J*v`. They call them through `rhs_and_JdotV` and `jac_and_gradJdotV`, which a system that gets both from one evaluation can override.
 
-A method that a solver needs and the class leaves out stops the compilation at a static assertion. Instead of writing the derivatives, the class can take them from a trait, in `<odecraft/OdeSystem/SystemTraits.hpp>`, by deriving from it as well:
+A method that a solver needs and the class leaves out stops the compilation at a static assertion. Instead of writing the derivatives, the class can take them from a trait, in `<odecraft/OdeSystem/SystemTraits.hpp>`, by storing it as a private helper.
 
 | Trait | Derivatives | Constructor |
 |-------|-------------|-------------|
@@ -279,20 +279,6 @@ A method that a solver needs and the class leaves out stops the compilation at a
 | `ode::sys::AutoDiffTrait` | `jac`, `JdotV`, `gradJdotV` and the two joint ones, by automatic differentiation of `rhs`, a template over the element type of its states | `proto` |
 | `ode::sys::StiffTrait` | `JdotV` and `gradJdotV`, from the `jac` of the class | `scale` |
 
-The interface and the trait both declare these methods, so a `using` says which to take:
-
-```cpp
-struct Oscillator : ode::OdeSystem<Oscillator, T, SD>, ode::sys::FinDiffTrait<Oscillator, T, SD> {
-    using FinDiff = ode::sys::FinDiffTrait<Oscillator, T, SD>;
-    using FinDiff::FinDiff; // Oscillator sys(scale);
-    using FinDiff::jac, FinDiff::JdotV, FinDiff::gradJdotV;
-
-    void rhs(ode::rhs_t<T, SD>& out, const T& /*t*/, const ode::state_t<T, SD>& q) const {
-        out[0] = q[1];
-        out[1] = -q[0];
-    }
-};
-```
 
 ## Choosing a stepper
 

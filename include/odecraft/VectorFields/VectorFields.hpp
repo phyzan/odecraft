@@ -1,11 +1,11 @@
 #pragma once
 
-#include "odecraft/Core/SolverFactory.hpp"
-#include "odecraft/Core/VirtualBase.hpp"
-#include "odecraft/OdeSystem/OdeSystem.hpp"
-#include "odecraft/Steppers/Steppers.hpp"
-#include "odecraft/Toolkit/Tools.hpp"
-#include "polybox/polybox.hpp"
+#include <odecraft/Core/SolverFactory.hpp>
+#include <odecraft/Core/VirtualBase.hpp>
+#include <odecraft/OdeSystem/OdeSystem.hpp>
+#include <odecraft/Steppers/Steppers.hpp>
+#include <odecraft/Toolkit/Tools.hpp>
+#include <polybox/polybox.hpp>
 
 
 namespace ode{
@@ -13,19 +13,33 @@ namespace ode{
 template<typename T, typename SD>
 using streamline_t = std::vector<state_t<T, SD>>;
 
+
+template<typename T, typename SD, typename Rhs>
+class RhsFunctor{
+public:
+    RhsFunctor(Rhs system) : system_(std::move(system)) {}
+
+    template<typename U>
+    void operator()(rhs_type<U, SD>& out, const T& /*t*/, const state_type<U, SD>& x) const {
+        return system_(out, x);
+    }
+
+private:
+    Rhs system_;
+};
+
+
 template<typename T, typename SD, typename DynamicalSystem>
 class VectorField{
     static_assert(std::is_same_v<T, value_t<T, SD>>, "The value type of the System Descriptor must be the same as the Real scalar type `T`");
-    static_assert(traits::isAutonomousSystem<DynamicalSystem, T, SD>, "VectorField requires an autonomous dynamical system");
 public:
 
-    VectorField(DynamicalSystem field) :
-        ode_system_(std::move(field)) {}
+    VectorField(DynamicalSystem field) : ode_system_(std::move(field)) {}
 
     VectorField() = default;
-    VectorField(const VectorField&) = default;
+    VectorField(const VectorField&) = delete;
     VectorField(VectorField&&) noexcept = default;
-    VectorField& operator=(const VectorField&) = default;
+    VectorField& operator=(const VectorField&) = delete;
     VectorField& operator=(VectorField&&) noexcept = default;
 
     // --------------- Attributes ---------------
@@ -59,15 +73,13 @@ public:
         ST::resize_like(dx, xmin);
         ST::resize_like(i_start, xmin);
         ST::resize_like(i_curr, xmin);
-        SD::resize_like(atol_full, xmin);
+        SD::state_dtor::resize_like(atol_full, xmin);
 
-        mixed_for_each<SD>([&](T& rtol_i, const int n_i, T& dx_i, const T& xmin_i, const T& xmax_i, T& atol_i){
+        for_each<ST>([&](T& rtol_i, const int n_i, T& dx_i, const T& xmin_i, const T& xmax_i, T& atol_i){
             rtol_i = rtol;
             atol_i = atol;
             dx_i = (xmax_i - xmin_i) / (n_i - 1);
-        },
-        std::forward_as_tuple(rtol_full, grid, dx, xmin, xmax),
-        std::forward_as_tuple(atol_full));
+        }, rtol_full, grid, dx, xmin, xmax, atol_full);
 
         pbox::Box<OdeSolver<T, SD>> solver = this->make_stepper(method,
             xmin, std::move(rtol_full), std::move(atol_full),
@@ -261,7 +273,8 @@ public:
     // ------------------------------------------
 
 private:
-    DynamicalSystem ode_system_;
+    // pbox::Box<OdeSolver<T, SD>> stepper_;
+    AutonomousSystemMap<T, SD, DynamicalSystem> ode_system_;
 };
 
 

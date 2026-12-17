@@ -85,41 +85,6 @@ public:
 
 };
 
-template<typename Derived, typename T, typename SD>
-class NonAutonomousOdeSystem : public OdeSystem<Derived, T, SD>{};
-
-template<typename Derived, typename T, typename SD>
-class AutonomousOdeSystem : public OdeSystem<Derived, T, SD>{
-public:
-    using Base = OdeSystem<Derived, T, SD>;
-    using typename Base::State;
-    using typename Base::RhsState;
-    using typename Base::JacMat;
-
-    // ============== MUST OVERRIDE ==============
-    void rhs_auto(RhsState& out, const State& q) const {
-        ODECRAFT_REQUIRE_DEFINED(AutonomousOdeSystem, rhs_auto);
-        THIS->rhs_auto(out, q);
-    }
-
-    void jac_auto(JacMat& out, const State& q) const {
-        ODECRAFT_REQUIRE_DEFINED(AutonomousOdeSystem, jac_auto);
-        THIS->jac_auto(out, q);
-    }
-    // ===========================================
-
-
-    // ------------- Overrides from Base --------------
-    void rhs(RhsState& out, const T& /*t*/, const State& q) const {
-        THIS->rhs_auto(out, q);
-    }
-
-    void jac(JacMat& out, const T& /*t*/, const State& q) const {
-        THIS->jac_auto(out, q);
-    }
-    // ------------------------------------------------
-};
-
 #undef ODECRAFT_REQUIRE_DEFINED
 
 
@@ -129,11 +94,43 @@ template<typename F, typename T, typename SD>
 concept isOdeSystem = std::is_base_of_v<OdeSystem<F, T, SD>, F>;
 
 template<typename F, typename T, typename SD>
-concept isAutonomousSystem = std::is_base_of_v<AutonomousOdeSystem<F, T, SD>, F>;
+concept isAutonomousSytem = requires (F f, const state_t<T, SD>& q, rhs_t<T, SD>& out, jacmat_t<T, SD>& J) {
+    { f.rhs(out, q) } -> std::same_as<void>;
+    { f.jac(J, q) } -> std::same_as<void>;
+};
 
-template<typename F, typename T, typename SD>
-concept isNonAutonomousSystem = std::is_base_of_v<NonAutonomousOdeSystem<F, T, SD>, F>;
 
 } // namespace ode::traits
+
+/*
+Map a class/struct that has an rhs and jac function, both independent of time,
+into an ODE system of the form rhs(out, t, q) and jac(out, t, q), so that
+it has the required time-dependent signature of a general ODE system.
+
+It can be paired with e.g. the AutoDiffTrait, by inheriting from this class and that trait
+*/
+template<typename T, typename SD, typename DynamicalSystem>
+class AutonomousSystemMap : public OdeSystem<AutonomousSystemMap<T, SD, DynamicalSystem>, T, SD>{
+    static_assert(traits::isAutonomousSytem<DynamicalSystem, T, SD>, "The dynamical system typename is not an autonomous dynamical system");
+public:
+    AutonomousSystemMap(DynamicalSystem system) : system_(std::move(system)) {}
+
+    // Written generically, in case autodiff is used.
+    // otherwise, only the default overload of the methods
+    // will be compiled
+
+    template<typename U>
+    void rhs(rhs_type<U, SD>& out, const T& /*t*/, const state_type<U, SD>& q) const {
+        return system_.rhs(out, q);
+    }
+
+    template<typename U>
+    void jac(jacmat_type<U, SD>& out, const T& /*t*/, const state_type<U, SD>& q) const {
+        return system_.jac(out, q);
+    }
+
+private:
+    DynamicalSystem system_;
+};
 
 } // namespace ode

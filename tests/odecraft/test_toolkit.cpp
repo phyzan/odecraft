@@ -360,7 +360,6 @@ TEST_CASE("The ode system factories make systems of callables", "[toolkit]"){
     auto out = ode::rhs_like<T, SD>(State{1, 2});
     system.rhs(out, 0.0, State{1, 2});
     CHECK(same_state<SD>(out, make_rhs<SD, T>({2, -1})));
-    CHECK(same_state<SD>(system.scale(), scale));
 
     // One differences the Rhs, and the generic one differentiates it
     auto J_exact = make_jacmat<SD, T>(State{1, 2});
@@ -387,21 +386,25 @@ TEST_CASE("The ode system factories make systems of callables", "[toolkit]"){
     CHECK_THROWS_AS((ode::define_ode_system<T, SD>(rhs, uniform_like<SD, T>(State{1, 0}, T(0)))), std::logic_error);
 }
 
-/// @brief The oscillator written on the interface itself, with every derivative by differences.
+/// @brief The oscillator written on the interface itself, with its Jacobian by the differences of a trait.
 template<typename T, typename SD>
-struct OwnOscillator : ode::OdeSystem<OwnOscillator<T, SD>, T, SD>, ode::sys::FinDiffTrait<OwnOscillator<T, SD>, T, SD> {
-    using FinDiff = ode::sys::FinDiffTrait<OwnOscillator<T, SD>, T, SD>;
-    using FinDiff::FinDiff;
-    using FinDiff::jac, FinDiff::JdotV, FinDiff::gradJdotV;
+struct OwnOscillator : ode::OdeSystem<OwnOscillator<T, SD>, T, SD> {
+    explicit OwnOscillator(real_state_t<T, SD> scale) : findiffs_(std::move(scale)) {}
 
     void rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Oscillator::Rhs(out, t, q); }
+    void jac(jacmat_t<T, SD>& J, const T& t, const state_t<T, SD>& q) const {
+        findiffs_.jac([this, &t](rhs_t<T, SD>& out, const state_t<T, SD>& q_){ rhs(out, t, q_); }, J, q);
+    }
+
+private:
+    ode::sys::FinDiffTrait<T, SD> findiffs_;
 };
 
-/// @brief The oscillator as an autonomous system, with no more than the interface asks for.
+/// @brief The oscillator as an autonomous system, which an AutonomousSystemMap makes an ode system.
 template<typename T, typename SD>
-struct AutonomousOscillator : ode::AutonomousOdeSystem<AutonomousOscillator<T, SD>, T, SD> {
-    void rhs_auto(rhs_t<T, SD>& out, const state_t<T, SD>& q) const { Oscillator::Rhs(out, T(0), q); }
-    void jac_auto(jacmat_t<T, SD>& J, const state_t<T, SD>& /*q*/) const { Oscillator::jacobian<SD, T>(J); }
+struct AutonomousOscillator {
+    void rhs(rhs_t<T, SD>& out, const state_t<T, SD>& q) const { Oscillator::Rhs(out, T(0), q); }
+    void jac(jacmat_t<T, SD>& J, const state_t<T, SD>& /*q*/) const { Oscillator::jacobian<SD, T>(J); }
 };
 
 TEST_CASE("A system of the user's own is integrated like the ready-made ones", "[toolkit][concepts]"){
@@ -425,9 +428,9 @@ TEST_CASE("A system of the user's own is integrated like the ready-made ones", "
                 CHECK_THAT(max_matrix_error(J, J_exact, 2), IsAtMost(1e-6));
             };
             check(OwnOscillator<T, SD>(uniform_like<SD, T>(q0, T(1))));
-            STATIC_REQUIRE(ode::traits::isAutonomousSystem<AutonomousOscillator<T, SD>, T, SD>);
-            STATIC_REQUIRE_FALSE(ode::traits::isAutonomousSystem<OwnOscillator<T, SD>, T, SD>);
-            check(AutonomousOscillator<T, SD>{});
+            STATIC_REQUIRE(ode::traits::isAutonomousSytem<AutonomousOscillator<T, SD>, T, SD>);
+            STATIC_REQUIRE_FALSE(ode::traits::isAutonomousSytem<OwnOscillator<T, SD>, T, SD>);
+            check(ode::AutonomousSystemMap<T, SD, AutonomousOscillator<T, SD>>(AutonomousOscillator<T, SD>{}));
         }
     });
 }

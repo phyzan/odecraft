@@ -25,11 +25,10 @@ directional_step).
 namespace ode{
 
 template<typename T, typename SD, typename Rhs>
-class FinDiffOdeSystem : public OdeSystem<FinDiffOdeSystem<T, SD, Rhs>, T, SD>, public sys::FinDiffTrait<FinDiffOdeSystem<T, SD, Rhs>, T, SD>{
+class FinDiffOdeSystem : public OdeSystem<FinDiffOdeSystem<T, SD, Rhs>, T, SD>{
     static_assert(isRhsFunc<Rhs, T, state_t<T, SD>, rhs_t<T, SD>>, "Rhs cannot be called to fill the rhs of an ODE with this System Descriptor");
 
     using Interface = OdeSystem<FinDiffOdeSystem<T, SD, Rhs>, T, SD>;
-    using FinDiff = sys::FinDiffTrait<FinDiffOdeSystem<T, SD, Rhs>, T, SD>;
 public:
     using real_type = T;
     using value_type = value_t<T, SD>;
@@ -41,20 +40,57 @@ public:
     using RealState = real_state_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
 
-    FinDiffOdeSystem(Rhs rhs, RealState scale) : FinDiff(std::move(scale)), rhs_(std::move(rhs)) {}
+    FinDiffOdeSystem(Rhs rhs, RealState scale) : rhs_(std::move(rhs)), findiffs_(std::move(scale)) {}
 
     // ================ OVERRIDDEN ===============
     void rhs(RhsState& out, const T& t, const State& q) const {
         this->rhs_(out, t, q);
     }
 
-    using FinDiff::jac;
-    using FinDiff::JdotV;
-    using FinDiff::gradJdotV;
+    // -------------- Additional jac_approx overloads ----------------
+    // With the steps dq, a state in the units of q
+    void jac_approx(JacMat& out, const T& t, const State& q, const State& dq) const {
+        findiffs_.jac_approx([&](RhsState& out_, const State& q_){
+            this->rhs(out_, t, q_);
+        }, out, q, dq);
+    }
+
+    // With the steps that the scale sets
+    void jac_approx(JacMat& out, const T& t, const State& q) const {
+        findiffs_.jac_approx([&](RhsState& out_, const State& q_){
+            this->rhs(out_, t, q_);
+        }, out, q);
+    }
+    // ---------------------------------------------------------------
+
+
+    // ---------------- jac override ----------------
+    void jac(JacMat& out, const T& t, const State& q) const {
+        this->jac_approx(out, t, q);
+    }
+    // ----------------------------------------------
+
+    // ------------- OdeSystem overrides ------------
+
+    // J*v, the derivative of the rhs along v, a state in the units of q: by a central difference
+    // along v by default (see jvp_approx)
+    void    JdotV(RhsState& out, const T& t, const State& q, const State& v) const {
+        findiffs_.JdotV([&](RhsState& out_, const State& q_){
+            this->rhs(out_, t, q_);
+        }, nullptr, out, q, v);
+    }
+
+    // dJ/dq * v, the Jacobian of J*v, for a fixed v: by mixed central differences along each axis
+    // and along v by default (see grad_jvp_approx)
+    void    gradJdotV(JacMat& out, const T& t, const State& q, const State& v) const {
+        findiffs_.gradJdotV([&](RhsState& out_, const State& q_){
+            this->rhs(out_, t, q_);
+        }, nullptr, out, q, v);
+    }
+    // ----------------------------------------------
     // ===========================================
 
     using Interface::jac_approx;
-    using FinDiff::jac_approx;
 
     const Rhs& rhs_func() const noexcept {
         return rhs_;
@@ -62,17 +98,16 @@ public:
 
 private:
     Rhs rhs_;
+    sys::FinDiffTrait<T, SD> findiffs_;
 };
 
 
 template<typename T, typename SD, typename Rhs>
-class GenericOdeSystem : public OdeSystem<GenericOdeSystem<T, SD, Rhs>, T, SD>, public sys::AutoDiffTrait<GenericOdeSystem<T, SD, Rhs>, T, SD>{
+class GenericOdeSystem : public OdeSystem<GenericOdeSystem<T, SD, Rhs>, T, SD>{
     static_assert(isRhsFunc<Rhs, T, state_t<T, SD>, rhs_t<T, SD>>, "Rhs cannot be called to fill the rhs of an ODE with this System Descriptor");
     static_assert(supportsDualRhs<Rhs, 1, T, SD>, "The Rhs of the ode system does not support duals: write it with `auto` parameters");
     static_assert(supportsDirDualRhs<Rhs, T, SD>, "The Rhs of the ode system does not support directional duals: write it with `auto` parameters");
     static_assert(isRhsFunc<Rhs, T, dual_state<dir_dual_t<T, SD>, SD, 1>, dual_rhs<dir_dual_t<T, SD>, SD, 1>>, "The Rhs of the ode system does not support duals of directional duals: write it with `auto` parameters");
-
-    using AutoDiff = sys::AutoDiffTrait<GenericOdeSystem<T, SD, Rhs>, T, SD>;
 public:
     using real_type = T;
     using value_type = value_t<T, SD>;
@@ -85,7 +120,7 @@ public:
     using JacMat = jacmat_t<T, SD>;
 
     // proto is any state of the shape of those of the system, e.g. the initial one
-    GenericOdeSystem(Rhs rhs, const State& proto) : AutoDiff(proto), rhs_(std::move(rhs)) {}
+    GenericOdeSystem(Rhs rhs, const State& proto) : rhs_(std::move(rhs)), autodiffs_(proto) {}
 
     // ================ OVERRIDDEN ===============
     // On states of any element type, duals among them
@@ -94,11 +129,48 @@ public:
         this->rhs_(out, t, q);
     }
 
-    using AutoDiff::jac;
-    using AutoDiff::JdotV;
-    using AutoDiff::gradJdotV;
-    using AutoDiff::rhs_and_JdotV;
-    using AutoDiff::jac_and_gradJdotV;
+
+    // ---------------- jac override ----------------
+    void jac(JacMat& out, const T& t, const State& q) const {
+        autodiffs_.jac([&](auto& out_, const auto& q_){
+            this->rhs(out_, t, q_);
+        }, out, q);
+    }
+    // ----------------------------------------------
+
+    // ------------- OdeSystem overrides ------------
+
+    // J*v, the derivative of the rhs along v, a state in the units of q: by a central difference
+    // along v by default (see jvp_approx)
+    void    JdotV(RhsState& out, const T& t, const State& q, const State& v) const {
+        autodiffs_.JdotV([&](auto& out_, const auto& q_){
+            this->rhs(out_, t, q_);
+        }, nullptr, out, q, v);
+    }
+
+    // dJ/dq * v, the Jacobian of J*v, for a fixed v: by mixed central differences along each axis
+    // and along v by default (see grad_jvp_approx)
+    void    gradJdotV(JacMat& out, const T& t, const State& q, const State& v) const {
+        autodiffs_.gradJdotV([&](auto& out_, const auto& q_){
+            this->rhs(out_, t, q_);
+        }, nullptr, out, q, v);
+    }
+    // ----------------------------------------------
+
+    void    rhs_and_JdotV(RhsState& f, RhsState& Jv, const T& t, const State& q, const State& v) const {
+        autodiffs_.rhs_and_JdotV([&](auto& out_, const auto& q_){
+            this->rhs(out_, t, q_);
+        }, nullptr, f, Jv, q, v);
+    }
+
+    // J and dJ/dq*v together, for the Jacobian of the variational equations. By jac and then
+    // gradJdotV by default: a system that gets both from one evaluation overrides it
+    void    jac_and_gradJdotV(JacMat& J, JacMat& B, const T& t, const State& q, const State& v) const {
+        autodiffs_.jac_and_gradJdotV([&](auto& out_, const auto& q_){
+            this->rhs(out_, t, q_);
+        }, nullptr, J, B, q, v);
+    }
+
     // ===========================================
 
     const Rhs& rhs_func() const noexcept {
@@ -107,17 +179,16 @@ public:
 
 private:
     Rhs rhs_;
+    sys::AutoDiffTrait<T, SD> autodiffs_;
 };
 
 
 template<typename T, typename SD, typename Rhs, typename Jac>
-class StiffOdeSystem : public OdeSystem<StiffOdeSystem<T, SD, Rhs, Jac>, T, SD>, public sys::StiffTrait<StiffOdeSystem<T, SD, Rhs, Jac>, T, SD>{
+class StiffOdeSystem : public OdeSystem<StiffOdeSystem<T, SD, Rhs, Jac>, T, SD>{
     static_assert(isRhsFunc<Rhs, T, state_t<T, SD>, rhs_t<T, SD>>, "Rhs cannot be called to fill the rhs of an ODE with this System Descriptor");
     static_assert(isRhsFunc<Jac, T, state_t<T, SD>, jacmat_t<T, SD>>, "Jac cannot be called to fill a Jacobian matrix for this System Descriptor");
 
     using Interface = OdeSystem<StiffOdeSystem<T, SD, Rhs, Jac>, T, SD>;
-    using Stiff = sys::StiffTrait<StiffOdeSystem<T, SD, Rhs, Jac>, T, SD>;
-    using FinDiff = sys::FinDiffTrait<StiffOdeSystem<T, SD, Rhs, Jac>, T, SD>;
 public:
     using real_type = T;
     using value_type = value_t<T, SD>;
@@ -131,7 +202,7 @@ public:
 
     static constexpr bool hasNullableJac = isNullable<Jac>;
 
-    StiffOdeSystem(Rhs rhs, Jac jac, RealState scale) : Stiff(std::move(scale)), rhs_(std::move(rhs)), jac_(std::move(jac)) {}
+    StiffOdeSystem(Rhs rhs, Jac jac, RealState scale) : rhs_(std::move(rhs)), jac_(std::move(jac)), stiff_trait_(std::move(scale)) {}
 
     // ================ OVERRIDDEN ===============
     void rhs(RhsState& out, const T& t, const State& q) const {
@@ -143,29 +214,56 @@ public:
         if (has_jac()){
             this->jac_(out, t, q);
         } else {
-            FinDiff::jac(out, t, q);
+            stiff_trait_.jac_approx([&](RhsState& out_, const State& q_){
+            this->rhs(out_, t, q_);
+        }, out, q);
         }
     }
 
     void JdotV(RhsState& out, const T& t, const State& q, const State& v) const {
         if (has_jac()){
-            Stiff::JdotV(out, t, q, v);
+            stiff_trait_.JdotV(nullptr, [&](JacMat& out_, const State& q_){
+                this->jac(out_, t, q_);
+            }, out, q, v);
         } else {
-            FinDiff::JdotV(out, t, q, v);
+            const sys::FinDiffTrait<T, SD>& fd = stiff_trait_;
+            fd.JdotV([&](RhsState& out_, const State& q_){
+                this->rhs(out_, t, q_);
+            }, nullptr, out, q, v);
         }
     }
 
     void gradJdotV(JacMat& out, const T& t, const State& q, const State& v) const {
         if (has_jac()){
-            Stiff::gradJdotV(out, t, q, v);
+            stiff_trait_.gradJdotV(nullptr,
+            [&](JacMat& out_, const State& q_){
+                    this->jac(out_, t, q_);
+                }, out, q, v);
         } else {
-            FinDiff::gradJdotV(out, t, q, v);
+            const sys::FinDiffTrait<T, SD>& fd = stiff_trait_;
+            fd.gradJdotV([&](RhsState& out_, const State& q_){
+                this->rhs(out_, t, q_);
+            }, nullptr, out, q, v);
         }
     }
     // ===========================================
 
     using Interface::jac_approx;
-    using Stiff::jac_approx;
+    // With the steps dq, a state in the units of q
+    void jac_approx(JacMat& out, const T& t, const State& q, const State& dq) const {
+        const sys::FinDiffTrait<T, SD>& fd = stiff_trait_;
+        fd.jac_approx([&](RhsState& out_, const State& q_){
+            this->rhs(out_, t, q_);
+        }, out, q, dq);
+    }
+
+    // With the steps that the scale sets
+    void jac_approx(JacMat& out, const T& t, const State& q) const {
+        const sys::FinDiffTrait<T, SD>& fd = stiff_trait_;
+        fd.jac_approx([&](RhsState& out_, const State& q_){
+            this->rhs(out_, t, q_);
+        }, out, q);
+    }
 
     // Whether jac() is the Jacobian given, and not finite differences
     bool has_jac() const noexcept {
@@ -187,6 +285,7 @@ public:
 private:
     Rhs rhs_;
     Jac jac_;
+    sys::StiffTrait<T, SD> stiff_trait_;
 };
 
 
@@ -210,5 +309,15 @@ template<typename T, typename SD, typename Rhs, typename Jac>
 auto define_stiff_ode_system(Rhs rhs, Jac jac, real_state_t<T, SD> scale){
     return StiffOdeSystem<T, SD, Rhs, Jac>{std::move(rhs), std::move(jac), std::move(scale)};
 }
+
+struct JacPolicy{
+    struct WithAutoDiff{};
+    struct WithFinDiff{};
+};
+
+template<typename T>
+concept ValidJacPolicy =
+    std::same_as<T, JacPolicy::WithAutoDiff> ||
+    std::same_as<T, JacPolicy::WithFinDiff>;
 
 } // namespace ode

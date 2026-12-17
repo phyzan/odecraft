@@ -1,6 +1,6 @@
 // Building solvers: the factories that return a solver by its own type and those that box it, with
 // and without events, the stepper catalogs, a stepper declared outside the library, a system that
-// derives from a trait, and the virtual interface the boxed solvers are used through.
+// holds a trait, and the virtual interface the boxed solvers are used through.
 
 #include "../support/odecraft_test.hpp" // IWYU pragma: keep
 
@@ -108,19 +108,25 @@ struct TransferCounter {
 /**
  * @brief The oscillator as a system of the user's own, which counts its transfers.
  *
- * Its derivatives are those of a trait, so it derives from the trait as well as from the interface.
- * Each of the two names a scalar type and a state.
+ * Its derivatives are those of a trait, which it holds and hands its Rhs to.
  */
 template<typename T, typename SD>
-struct CountedOscillator : ode::OdeSystem<CountedOscillator<T, SD>, T, SD>, ode::sys::FinDiffTrait<CountedOscillator<T, SD>, T, SD> {
-    using FinDiff = ode::sys::FinDiffTrait<CountedOscillator<T, SD>, T, SD>;
-    using FinDiff::jac, FinDiff::JdotV, FinDiff::gradJdotV;
-
+struct CountedOscillator : ode::OdeSystem<CountedOscillator<T, SD>, T, SD> {
     TransferCounter transfers;
 
-    CountedOscillator(real_state_t<T, SD> scale, int& total) : FinDiff(std::move(scale)), transfers(total) {}
+    CountedOscillator(real_state_t<T, SD> scale, int& total) : transfers(total), findiffs_(std::move(scale)) {}
 
     void rhs(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q) const { Oscillator::Rhs(out, t, q); }
+    void jac(jacmat_t<T, SD>& J, const T& t, const state_t<T, SD>& q) const { findiffs_.jac(rhs_at(t), J, q); }
+    void JdotV(rhs_t<T, SD>& out, const T& t, const state_t<T, SD>& q, const state_t<T, SD>& v) const { findiffs_.JdotV(rhs_at(t), nullptr, out, q, v); }
+    void gradJdotV(jacmat_t<T, SD>& B, const T& t, const state_t<T, SD>& q, const state_t<T, SD>& v) const { findiffs_.gradJdotV(rhs_at(t), nullptr, B, q, v); }
+
+private:
+    auto rhs_at(const T& t) const {
+        return [this, &t](rhs_t<T, SD>& out, const state_t<T, SD>& q){ rhs(out, t, q); };
+    }
+
+    ode::sys::FinDiffTrait<T, SD> findiffs_;
 };
 
 TEMPLATE_TEST_CASE("A boxed solver is built where it stays", "[factories][virtual]", ODECRAFT_TEST_SCALARS){
@@ -144,7 +150,7 @@ TEMPLATE_TEST_CASE("A boxed solver is built where it stays", "[factories][virtua
     CHECK(boxed_with_events == direct_with_events);
 }
 
-TEMPLATE_TEST_CASE("Every factory takes a system that derives from a trait", "[factories]", ODECRAFT_TEST_SCALARS){
+TEMPLATE_TEST_CASE("Every factory takes a system that holds a trait", "[factories]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     using SD = StaticSize<2>;
     using ode::contracts::VarSD;
