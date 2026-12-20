@@ -1,5 +1,5 @@
-# Builds the test suite and runs it with every major version of GCC from 11 and of Clang from 13,
-# GCC 11's contemporary, on every push and pull request
+# Builds the test suite and runs it with every major version of GCC from 11 and of Clang from 16,
+# on every push and pull request, and once more with the memory checks on
 name: tests
 
 on:
@@ -48,6 +48,34 @@ jobs:
       - name: Test
         run: ctest --test-dir build-tests --output-on-failure -j 4
 
+  # GCC 14 again, with AddressSanitizer and UndefinedBehaviorSanitizer: out-of-bounds reads,
+  # use-after-free and undefined behavior fail the tests instead of passing by luck
+  sanitize:
+    name: gcc-14-sanitize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CC: gcc-14
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install the compiler and dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-14 libmpfr-dev libgmp-dev libqhull-dev
+
+      - name: Configure
+        run: cmake -S . -B build-tests -DCMAKE_BUILD_TYPE=Release -DODECRAFT_BUILD_TESTS=ON -DODECRAFT_TESTS_SANITIZE=ON
+
+      - name: Build
+        run: cmake --build build-tests -j 4
+
+      - name: Test
+        run: ctest --test-dir build-tests --output-on-failure -j 4
+
   # GCC 15 and 16 are newer than any Ubuntu runner has: their official images, on Debian trixie
   gcc-image:
     name: gcc-${{ matrix.version }}
@@ -77,7 +105,7 @@ jobs:
       - name: Test
         run: ctest --test-dir build-tests --output-on-failure -j 4
 
-  # Clang 13 to 23, from LLVM's own packages, which carry them all for Ubuntu 22.04
+  # Clang 16 to 23, from LLVM's own packages, which carry them all for Ubuntu 22.04
   clang:
     name: clang-${{ matrix.version }}
     runs-on: ubuntu-22.04
