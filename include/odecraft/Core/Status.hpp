@@ -12,10 +12,7 @@ enum class StepperStatus : std::uint8_t{
     BetweenSteps, // Stepper is running, located between two adapted steps
     Uninitialized, // Initial conditions not set
     BadICS, // Invalid ics (nans or infs)
-    TinyStep, // Stepsize required was near machine precision
-    MinStep, // Stepsize reached minimum set by user
-    MaxStep, // Stepsize reached maximum set by user
-    TooSmallStep, // t + dt == t due to roundoff error
+    MinStep, // The tolerances need a stepsize below the minimum allowed (min_step, or machine precision)
     Diverges, // State reached nan/inf
     SingularMatrix, // The linear system of an implicit step is singular
     Interrupted, // A user function threw during a step
@@ -28,14 +25,8 @@ inline constexpr std::string_view status_message(StepperStatus status){
             return "Uninitialized";
         case StepperStatus::BadICS:
             return "Ics contain Nan/Inf";
-        case StepperStatus::TinyStep:
-            return "Stepsize required is near machine precision";
         case StepperStatus::MinStep:
-            return "Stepsize reached its minimum";
-        case StepperStatus::MaxStep:
-            return "Stepsize reached its maximum";
-        case StepperStatus::TooSmallStep:
-            return "Stepsize too small relative to the integration variable";
+            return "Required stepsize is below the minimum allowed (min_step, or machine precision)";
         case StepperStatus::Diverges:
             return "Integrator diverges";
         case StepperStatus::Interrupted:

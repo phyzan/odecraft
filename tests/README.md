@@ -61,6 +61,7 @@ Clang from 13.
 | `odecraft/test_state_descriptors.cpp` | System descriptors: runtime- and static-sized states, the loops of each kind and the mixed loop, tensor layouts, Jacobian linear algebra, states and rhs-states of distinct types |
 | `odecraft/test_solver_lifecycle.cpp` | Construction, `advance*`, observers, checkpoints, `SetICs`, `Reset`, copies, interpolators |
 | `odecraft/test_solver_failure.cpp` | Stopped solvers: their collapsed states, no interpolation, no advancing |
+| `odecraft/test_step_limits.cpp` | `min_step` and `max_step`: clamped steps, retries at the minimum, and stopping there |
 | `odecraft/test_jacobians.cpp` | Autodiff, exact and finite-difference Jacobians, with explicit or automatic steps |
 | `odecraft/test_runtime_events.cpp` | Precise and periodic events: directions, tolerances including 0, several per step, masks, delays |
 | `odecraft/test_static_events.cpp` | The same for static objectives |

@@ -45,7 +45,7 @@ TEMPLATE_TEST_CASE("A new solver reports its initial conditions and settings", "
         const auto tol = uniform_tolerances<SD, T>(q0, T(1e-6));
         const T min_step = 0;
         const T max_step = T(0.25);
-        // Fixed-step steppers ignore the tolerances and step limits, and need a step
+        // Fixed-step steppers report the tolerances, but do not use them
         auto solver = ode::getSolver<Stepper, T, SD>(as_system<SD, T>(Oscillator{}, q0), t0, q0, tol.rtol, tol.atol, min_step, max_step, s.stepsize, -1);
 
         CHECK(solver.is_running());
@@ -67,11 +67,11 @@ TEMPLATE_TEST_CASE("A new solver reports its initial conditions and settings", "
         CHECK(same_state<SD>(solver.rtol(), tol.rtol));
         CHECK(same_state<SD>(solver.atol(), tol.atol));
 
+        CHECK(solver.min_step() == min_step);
+        CHECK(solver.max_step() == max_step);
         if constexpr (is_fixed_step<Stepper>){
             CHECK(solver.stepsize() == s.stepsize);
         } else {
-            CHECK(solver.min_step() == min_step);
-            CHECK(solver.max_step() == max_step);
             CHECK(solver.stepsize() > 0);
             CHECK(solver.stepsize() <= max_step);
         }
@@ -92,15 +92,27 @@ TEMPLATE_TEST_CASE("Invalid settings are rejected at construction", "[lifecycle]
     using T = TestType;
     for_each_stepper_and_kind([]<typename Stepper, typename SD>(){
         const auto q0 = Oscillator::at<SD>(T(0));
-        const auto tol = uniform_tolerances<SD, T>(q0, T(1e-6));
+        auto tol = uniform_tolerances<SD, T>(q0, T(1e-6));
         const auto build = [&](T min_step, T max_step, T stepsize, int dir){
             return ode::getSolver<Stepper, T, SD>(as_system<SD, T>(Oscillator{}, q0), T(0), q0, tol.rtol, tol.atol, min_step, max_step, stepsize, dir);
         };
-        CHECK_THROWS_AS(build(T(0), T(0), T(0), 0), std::runtime_error);
-        CHECK_THROWS_AS(build(T(0), T(0), T(0), 2), std::runtime_error);
+        const T h = T(0.1);
+        CHECK_NOTHROW(build(T(0), T(0), h, 1));
+        CHECK_THROWS_AS(build(T(0), T(0), h, 0), std::runtime_error);
+        CHECK_THROWS_AS(build(T(0), T(0), h, 2), std::runtime_error);
         CHECK_THROWS_AS(build(T(0), T(0), T(-1), 1), std::runtime_error);
-        if constexpr (!is_fixed_step<Stepper>){
-            CHECK_THROWS_AS(build(T(1), T(0.5), T(0), 1), std::runtime_error);
+        CHECK_THROWS_AS(build(T(1), T(0.5), h, 1), std::runtime_error);
+        // An adaptive stepper picks its first step if it is not given, but a fixed step must be
+        if constexpr (is_fixed_step<Stepper>){
+            CHECK_THROWS_AS(build(T(0), T(0), T(0), 1), std::runtime_error);
+        } else {
+            CHECK_NOTHROW(build(T(0), T(0), T(0), 1));
+        }
+        // An absolute tolerance that is not positive, in a single coordinate
+        for (double bad : {0.0, -1e-6, std::numeric_limits<double>::quiet_NaN()}){
+            CAPTURE(bad);
+            tol.atol[1] = T(bad);
+            CHECK_THROWS_AS(build(T(0), T(0), h, 1), std::runtime_error);
         }
     });
 }
@@ -268,15 +280,13 @@ TEMPLATE_TEST_CASE("advance_by moves by an interval in the solver's direction", 
 TEMPLATE_TEST_CASE("SetICs restarts the solver from new initial conditions", "[lifecycle][ics]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
     for_each_stepper_and_kind([]<typename Stepper, typename SD>(){
-        // A fixed-step stepper is restarted with its own step, an adaptive one picks its first again
-        const T step = settings<Stepper, T>().stepsize;
         auto solver = oscillator_solver<Stepper, SD>(T(0));
         REQUIRE(solver.advance_until(T(1)));
         const T t1 = T(2);
         const auto q1 = Oscillator::at<SD>(t1);
 
         SECTION("in the same direction"){
-            REQUIRE(solver.SetICs(t1, q1, step));
+            REQUIRE(solver.SetICs(t1, q1));
             CHECK(solver.t() == t1);
             CHECK(solver.t_ics() == t1);
             CHECK(same_state<SD>(solver.vector_ics(), q1));
@@ -284,7 +294,11 @@ TEMPLATE_TEST_CASE("SetICs restarts the solver from new initial conditions", "[l
             CHECK(solver.step_count() == 0);
             CHECK(solver.status() == StepperStatus::NewStep);
             CHECK(solver.direction() == 1);
+            // An adaptive stepper picks its first step again, a fixed-step one keeps its own
             CHECK(solver.stepsize() > 0);
+            if constexpr (is_fixed_step<Stepper>){
+                CHECK(solver.stepsize() == settings<Stepper, T>().stepsize);
+            }
             REQUIRE(solver.advance_until(T(3)));
             check_on_trajectory<Stepper, T, SD>(solver);
         }
@@ -306,6 +320,38 @@ TEMPLATE_TEST_CASE("SetICs restarts the solver from new initial conditions", "[l
             CHECK(solver.is_running());
             REQUIRE(solver.advance_until(T(1.5)));
             check_on_trajectory<Stepper, T, SD>(solver);
+        }
+    });
+}
+
+TEMPLATE_TEST_CASE("SetICs without a step keeps a fixed step", "[lifecycle][ics]", ODECRAFT_TEST_SCALARS){
+    using T = TestType;
+    using SD = StaticSize<2>;
+    for_each_type<std::tuple<tags::Euler, tags::RK4>>([]<typename Stepper>(){
+        DYNAMIC_SECTION(Stepper::name){
+            const auto q0 = Oscillator::at<SD>(T(0));
+            const auto q1 = make_state<SD, T>({3, 4});
+            const auto bad = make_state<SD, T>({0, T(std::numeric_limits<double>::quiet_NaN())});
+            const auto tol = uniform_tolerances<SD, T>(q0, T(1e-3));
+            // Boxed, so that the step also has to get through the interface
+            const auto build = [&](const auto& q, const T& step){
+                return ode::make_stepper<Stepper, T, SD>(as_system<SD, T>(Oscillator{}, q), T(0), q, tol.rtol, tol.atol, T(0), T(0), step);
+            };
+
+            SECTION("given at construction, then to SetICs"){
+                auto solver = build(q0, T(0.01));
+                REQUIRE(solver->do_set_ics(T(1), q1));
+                CHECK(solver->get_stepsize() == T(0.01));
+                REQUIRE(solver->do_set_ics(T(1), q1, T(0.02)));
+                CHECK_FALSE(solver->do_set_ics(T(1), bad, T(0.03)));
+                REQUIRE(solver->do_set_ics(T(0), q0));
+                CHECK(solver->get_stepsize() == T(0.02));
+            }
+            SECTION("given with initial conditions that were invalid"){
+                auto solver = build(bad, T(0.01));
+                REQUIRE(solver->do_set_ics(T(0), q0));
+                CHECK(solver->get_stepsize() == T(0.01));
+            }
         }
     });
 }

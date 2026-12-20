@@ -41,6 +41,17 @@ struct Blowup {
     }
 };
 
+/// @brief q' = q, with a right-hand side that is NaN above `limit`, like that of a problem that has
+/// left the domain of a square root.
+struct Bounded {
+    double limit;
+
+    void Rhs(auto& out, const auto& /*t*/, const auto& q) const {
+        out[0] = q[0] + sqrt(limit - q[0])*0;
+        out[1] = q[1] + sqrt(limit - q[1])*0;
+    }
+};
+
 /// @brief A solver of q' = q^2, run into its singularity at t = 1.
 template<typename Stepper, typename SD, typename T>
 auto singular_solver(){
@@ -87,6 +98,30 @@ TEMPLATE_TEST_CASE("A solver that diverges stops on its last good state", "[fail
             CHECK_THAT(max_error<SD>(solver.vector_new(), Oscillator::at<SD>(solver.t())), IsAtMost(settings<Stepper, T>().error));
         }
     });
+}
+
+TEMPLATE_TEST_CASE("A step onto a state where the Rhs is NaN is not accepted", "[failure]", ODECRAFT_TEST_SCALARS){
+    using T = TestType;
+    using SD = StaticSize<2>;
+    const auto check_stays_below = []<typename Stepper>(double limit){
+        const auto q0 = make_state<SD, T>({1, 1});
+        const auto loose = uniform_tolerances<SD, T>(q0, T(1));
+        auto solver = ode::getSolver<Stepper, T, SD>(as_system<SD, T>(Bounded{.limit = limit}, q0), T(0), q0, loose.rtol, loose.atol, T(0), T(0), T(3));
+        REQUIRE(solver.advance());
+        CHECK(solver.t_new() < T(3));
+        do {
+            REQUIRE(solver.vector_new()[0] <= T(limit));
+        } while (solver.advance());
+        check_collapsed<SD>(solver);
+    };
+    // A first step of size 3 would end above the limit, with every earlier stage below it and, if the
+    // Rhs were finite there, an error within the tolerances
+    SECTION("by RK23"){
+        check_stays_below.template operator()<tags::RK23>(10); // at 13, from at most 6.7
+    }
+    SECTION("by RK45"){
+        check_stays_below.template operator()<tags::RK45>(18.7); // at 19.6, from at most 17.8
+    }
 }
 
 TEMPLATE_TEST_CASE("An exception of the Rhs leaves the solver stopped on its last good state", "[failure]", ODECRAFT_TEST_SCALARS){
@@ -194,7 +229,7 @@ TEMPLATE_TEST_CASE("BDF stops at its minimum step with its states collapsed", "[
         DYNAMIC_SECTION(kind_name<SD>){
             const auto solver = min_step_solver<SD, T>();
             CHECK(solver.status() == StepperStatus::MinStep);
-            CHECK(solver.message() == "Stepsize reached its minimum");
+            CHECK(solver.message() == "Required stepsize is below the minimum allowed (min_step, or machine precision)");
             check_collapsed<SD>(solver);
         }
     });

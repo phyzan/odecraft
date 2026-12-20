@@ -13,7 +13,8 @@
  * - make_event_stepper<tags::RK45, T, SD>(events, ode, t0, q0, args...), behind OdeEventSolver.
  *
  * `args` are the other arguments of the constructor of the stepper. Those of the built-in ones are
- * rtol, atol, min_step, max_step, stepsize and direction, the first two of them required.
+ * rtol, atol, min_step, max_step, stepsize and direction, the first two of them required, and for Euler
+ * and RK4, whose step is fixed, stepsize as well.
  *
  * A Catalog makes the same boxed solvers for a stepper chosen at runtime.
  */

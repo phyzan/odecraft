@@ -42,9 +42,6 @@ struct StaticSolverFactors{
 
     /// @brief Minimum step size decrease factor per step.
     inline static constexpr T MIN_FACTOR = T(2)/10;
-    
-    /// @brief Absolute minimum step size before solver terminates.
-    inline static constexpr T MIN_STEP = 100*std::numeric_limits<T>::epsilon();
 };
 
 template<typename T>
@@ -52,7 +49,6 @@ struct DynamicSolverFactors{
     T SAFETY = T(9)/10;
     T MAX_FACTOR = 10;
     T MIN_FACTOR = T(2)/10;
-    T MIN_STEP = 100*std::numeric_limits<T>::epsilon();
 };
 
 template<typename T>
@@ -94,6 +90,9 @@ protected:
      * @note Writes the new vector to y_new, which may be q_old_ itself (see BaseSolver::take_step),
      *       so it must not read vector_old() or interpolate. It may throw, as the Rhs may, unless
      *       it is declared noexcept (see BaseSolver::adapt_it).
+     * @note habs is within [min_step(), max_step()], and habs_new must be too. An attempt that misses the
+     *       tolerances is never returned as a Success: it is retried down to BaseSolver::step_floor,
+     *       where failing is a MinStepError.
      */
     auto adapt_impl(T& /*t_new*/, T& /*habs_new*/, state_t<T, SD>& /*y_new*/, const T& /*t*/, const T& /*habs*/, const state_t<T, SD>& /*q*/) {
         static_assert(sizeof(T) == 0, "StepperHook::adapt_impl not implemented");
@@ -197,10 +196,10 @@ public:
     /// @brief Get the absolute tolerance for error control.
     const RealState&    atol() const;
 
-    /// @brief Get the minimum allowed step size.
+    /// @brief Get the minimum allowed step size, as given: 0 for none but machine precision (see step_floor).
     const T&            min_step() const;
 
-    /// @brief Get the maximum allowed step size.
+    /// @brief Get the maximum allowed step size. It only caps the steps, and never stops the solver.
     const T&            max_step() const;
 
     bool                is_running() const;
@@ -310,7 +309,7 @@ public:
      * @brief Set new initial conditions without reallocating memory.
      * @param t0      New initial time.
      * @param y0      New initial state vector (size Nsys).
-     * @param stepsize Initial step size (0 = auto-compute).
+     * @param stepsize Initial step size, clamped to [min_step(), max_step()].
      * @param direction Integration direction for the new ICs (+1 forward, -1 backward, 0 for unchanged).
      * @return True if ICs were valid and set successfully. Otherwise returns false and nothing happens. 
      * @throws std::domain_error if the direction is not any of [-1, 0, 1]
@@ -396,6 +395,14 @@ protected:
     template<typename... U>
     T   nearest_time(const U&... t) const;
 
+    /**
+     * @brief The smallest size that a step from t may shrink to when its attempts fail, habs being the
+     *  size it starts with: max(min_step(), 100*eps*max(|t|, habs)), or max_step() if that is smaller.
+     * @note The roundoff part keeps t + h distinguishable from t, and habs is there for t = 0, where a
+     *  step that can never succeed would otherwise shrink forever.
+     */
+    T   step_floor(const T& t, const T& habs) const;
+
     // ================== Constructors ==================
 
     BaseSolver(const BaseSolver&) = default;
@@ -427,10 +434,6 @@ protected:
 
     inline constexpr const T& min_factor() const {
         return factors_.MIN_FACTOR;
-    }
-
-    inline constexpr const T& tiny_factor() const {
-        return factors_.MIN_STEP;
     }
     
 private:

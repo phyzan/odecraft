@@ -166,7 +166,7 @@ int main(){
 
     T min_step{0}; // no minimum
     T max_step{0}; // no maximum
-    T first_step{0}; // first step
+    T first_step{0}; // first step, 0 to pick one automatically
     int dir = 1; // integration direction
 
     {
@@ -260,7 +260,7 @@ The Rhs of a `GenericOdeSystem` must be written with `auto` parameters, as `Lore
 
 `scale` is the typical size of each coordinate, in the units of the coordinates, so it has the shape of a state with real elements (`ode::real_state_t<T, SD>`), and each of its elements must be positive. The steps of the finite differences are `dq_i = cbrt(eps) * max(scale_i, |q_i|)`, the step that balances truncation against roundoff in a central difference: the size of a coordinate is its own where it is large, and `scale_i` where it is near zero and its own tells nothing. A step is a displacement of the coordinates, so the steps `dq` are a state too.
 
-The tolerances `rtol` and `atol` have the same shape: both bound the error of each coordinate after a step, in its units. The error estimate of a step, an rhs-state, is weighed component by component by the error weight `atol_i + rtol_i * |q_i|`, a state: not to be confused with the system's `scale`, which only sets the steps of finite differences.
+The tolerances `rtol` and `atol` have the same shape: both bound the error of each coordinate after a step, in its units. Each element of `atol` must be positive, or the solver throws: a relative tolerance alone would allow no error at all in a coordinate that is zero. The error estimate of a step, an rhs-state, is weighed component by component by the error weight `atol_i + rtol_i * |q_i|`, a state: not to be confused with the system's `scale`, which only sets the steps of finite differences.
 
 The Rhs and the Jacobian may throw: the exception propagates out of the stepping call, and leaves the solver stopped on its last accepted state, with the status `Interrupted`, until new initial conditions are set.
 
@@ -291,11 +291,18 @@ A stepper is chosen by its *tag*, a type: `ode::tags::Euler`, `ode::tags::RK4`, 
 | `ode::make_stepper<Stepper, T, SD>(ode, t0, q0, args...)` | a solver, boxed behind the interface `ode::OdeSolver` |
 | `ode::make_event_stepper<Stepper, T, SD>(events, ode, t0, q0, args...)` | a solver with events, boxed behind the interface `ode::OdeEventSolver` |
 
-`events` is a list made with `ode::make_event_list`, as above, or `{}` for none. `args` are `rtol` and `atol`, and then, all optional, `min_step`, `max_step`, `stepsize` and `dir`:
+`events` is a list made with `ode::make_event_list`, as above, or `{}` for none. `args` are `rtol` and `atol`, and then, all optional, `min_step`, `max_step`, `stepsize` and `dir`. Only `Euler` and `RK4` need a `stepsize`, because their step is fixed: they throw without one.
 
 ```cpp
 auto solver = ode::getSolver<ode::tags::BDF, T, SD>(lorenz, T{0.0}, y0, rtol, atol);
 ```
+
+The step limits mean the same for every stepper, and 0, the default, means no limit:
+
+- The first step, `stepsize` or an automatic one, is clamped to `[min_step, max_step]`. That is all they do to `Euler` and `RK4`, whose step is fixed.
+- `max_step` only caps the steps, and never stops the solver.
+- A step that misses the tolerances is never accepted: an adaptive stepper retries it with smaller ones, down to exactly `min_step`. If it fails there too, the solver stops on its last accepted state, with the status `MinStep`.
+- Retries also stop at machine precision, `100*eps*max(|t|, h)` for a step that starts with size `h`, whenever that is above `min_step`. It is relative, so the unit of time does not matter. If it is above `max_step`, `max_step` is used instead.
 
 A solver by its own type has no virtual methods. The boxed ones are held by a class that implements the interface, and it can hold a solver of your own as well, e.g. one with events known at compile time:
 

@@ -46,7 +46,7 @@ template<typename Stepper, typename T>
 double fixed_step_error(const T& h, const T& t_end){
     using SD = StaticSize<2>;
     auto solver = ode::getSolver<Stepper, T, SD>(as_system<SD, T>(Oscillator{}, Oscillator::at<SD>(T(0))), T(0), Oscillator::at<SD>(T(0)),
-        make_state<SD, T>({0, 0}), make_state<SD, T>({0, 0}), T(0), T(0), h);
+        make_state<SD, T>({1, 1}), make_state<SD, T>({1, 1}), T(0), T(0), h);
     REQUIRE(solver.advance_until(t_end));
     return max_error<SD>(current_state(solver), Oscillator::at<SD>(t_end)).value;
 }
@@ -233,6 +233,11 @@ TEMPLATE_TEST_CASE("Euler can be built from its step alone", "[steppers][euler]"
     REQUIRE(full_form.advance_until(T(1)));
     CHECK(same_state<SD>(short_form.vector_new(), full_form.vector_new()));
     CHECK(short_form.step_count() == full_form.step_count());
+
+    // With no tolerances, there is no other step to pick
+    REQUIRE(short_form.SetICs(T(0), q0));
+    CHECK(short_form.stepsize() == h);
+    CHECK_THROWS_AS(Euler(as_system<SD, T>(Oscillator{}, q0), T(0), q0, T(0)), std::runtime_error);
 }
 
 } // namespace

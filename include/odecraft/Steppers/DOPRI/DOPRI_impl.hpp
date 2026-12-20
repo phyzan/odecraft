@@ -56,12 +56,10 @@ template<typename T, typename SD, typename StepFn>
 StepResult rk_adapt_step(
     T& t_new_, T& habs_new_, state_t<T, SD>& q_new_,
     cache_t<T> t, cache_t<T> habs, cache_t<state_t<T, SD>> q,
-    cache_t<T> min_step, cache_t<T> max_step, cache_t<T> min_step_abs,
+    cache_t<T> min_step, cache_t<T> max_step, cache_t<T> habs_floor,
     cache_t<T> safety, cache_t<T> max_factor, cache_t<T> min_factor,
     cache_t<T> err_exp, cache_t<T> inc_exp, cache_t<T> min_err,
     const int direction, StepFn&& step_fn){
-    T factor;
-
     // ----------- Scratch pad ---------------
     auto  scratch    = make_scratch(t_new_, habs_new_, q_new_);
     auto& [t_new, habs_new, q_new] = scratch;
@@ -70,32 +68,32 @@ StepResult rk_adapt_step(
 
     habs_new = habs;
 
-    bool step_accepted = false;
-    while (!step_accepted){
+    while (true){
         const T h = habs_new * direction;
         const T err_norm = step_fn(t_new, q_new, t, h, q);
 
+        if (!all_are_finite<T, SD>(q_new)){
+            return StepResult::NonFiniteError;
+        }
+
+        T factor;
         if (err_norm <= 1){
-            step_accepted = true;
+            // Accepted: habs_new becomes the size of the next step
             if (2*err_norm < 1){
                 const auto& err_clamped = max_ref(err_norm, min_err);
                 set_min(factor, max_factor, safety * pow(err_clamped, inc_exp));
             } else {
                 factor = 1;
             }
-        } else {
-            set_max(factor, min_factor, safety * pow(err_norm, err_exp));
+            habs_new = std::clamp<T>(habs_new * factor, min_step, max_step);
+            return StepResult::Success;
         }
 
-        if (!all_are_finite<T, SD>(q_new)){
-            return StepResult::NonFiniteError;
-        } else if (habs_new < min_step_abs){
-            return StepResult::TinyStepError;
-        } else if (!resize_step<T>(factor, habs_new, min_step, max_step)){
-            break;
+        set_max(factor, min_factor, safety * pow(err_norm, err_exp));
+        if (!shrink_step<T>(habs_new, habs_new * factor, habs_floor)){
+            return StepResult::MinStepError;
         }
     }
-    return StepResult::Success;
 }
 
 } // namespace ode::detail

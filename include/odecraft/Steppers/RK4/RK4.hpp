@@ -41,9 +41,14 @@ public:
     static constexpr size_t         INTERP_ORDER = 4;
     static constexpr bool           IS_IMPLICIT = false;
 
+    // The step is fixed, so it must be given (a stepsize of 0 throws), and min_step and max_step only
+    // clamp it once, when it is set
     RK4(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1);
 
     DEFAULT_RULE_OF_FOUR(RK4)
+
+    /// @brief Same as BaseSolver::SetICs, but if no stepsize is given (0), the solver keeps the one it has.
+    bool        SetICs(T t0, State y0, T stepsize = 0, int direction = 0);
 
 protected:
 

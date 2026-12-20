@@ -46,9 +46,9 @@ T sample_time(){
 /// @brief A variational solver of a problem, or an ode system, at the sample point, its differences
 /// with steps that follow the scale. Only its derivatives are looked at.
 template<typename SD, typename T, typename Problem>
-auto variational_solver_of(Problem problem, double scale = default_scale, double atol = 1e-8){
+auto variational_solver_of(Problem problem, double scale = default_scale){
     const auto q = sample_point<SD, T>();
-    const auto tol = uniform_tolerances<VarSD<SD>, T>(q, T(1e-8), T(atol));
+    const auto tol = uniform_tolerances<VarSD<SD>, T>(q, T(1e-8));
     return ode::chaos::getVariationalSolver<tags::RK45, T, SD>(as_system<SD, T>(std::move(problem), q.main, T(scale)),
         sample_time<T>(), q, T(1), tol.rtol, tol.atol);
 }
@@ -204,17 +204,6 @@ TEMPLATE_TEST_CASE("The main system of a variational solver is reached on its ow
     CHECK_THAT(max_matrix_error(J, exact.J, 2), IsAtMost(own_jacobian_rounding<T>()));
     boxed->get_rhs_main(f, sample_time<T>(), q.main);
     CHECK(same_state<SD>(f, exact.f));
-}
-
-TEMPLATE_TEST_CASE("The differences of a variational system need no absolute tolerance", "[chaos][jacobian][findiff]", ODECRAFT_TEST_SCALARS){
-    using T = TestType;
-    using SD = StaticSize<2>;
-    // Their steps follow the scale of the main system, which is positive
-    const double no_atol = 0;
-    CHECK_NOTHROW(variational_solver_of<SD, T>(PlainNonlinear<T, SD>{}, default_scale, no_atol));
-    CHECK_NOTHROW(variational_solver_of<SD, T>(nullable_nonlinear<T, SD>(false), default_scale, no_atol));
-    CHECK_NOTHROW(variational_solver_of<SD, T>(Nonlinear{}, default_scale, no_atol));
-    CHECK_NOTHROW(variational_solver_of<SD, T>(NonlinearWithJac<T, SD>{}, default_scale, no_atol));
 }
 
 

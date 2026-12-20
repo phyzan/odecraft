@@ -573,7 +573,7 @@ StepResult DOP853<T, SD, OdeSys, Derived>::adapt_impl(T& t_new, T& habs_new, Sta
         t_new, habs_new, q_new, t, habs, q,
         this->min_step(),
         this->max_step(),
-        this->tiny_factor(),
+        this->step_floor(t, habs),
         this->safety_factor(),
         this->max_factor(),
         this->min_factor(),

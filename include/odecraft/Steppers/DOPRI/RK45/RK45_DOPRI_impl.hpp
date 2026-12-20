@@ -36,7 +36,8 @@ XDIFF_FORCEINLINE T rk45_step_impl(T& t_new, state_t<T, SD>& q_new, cache_t<T> t
         scaled_err_i = abs(err) / scale;
     }, std::forward_as_tuple(q, rtol, atol, scaled_err), std::forward_as_tuple(K[0], K[2], K[3], K[4], K[5], K[6]));
 
-    return max_elem<T, SD>(scaled_err);
+    // K[6], the rhs at q_new, enters only the error: a NaN there leaves q_new finite, and max_elem skips it
+    return rhs_all_are_finite<T, SD>(K[6]) ? max_elem<T, SD>(scaled_err) : inf<T>();
 }
 
 
@@ -107,7 +108,7 @@ StepResult RK45<T, SD, OdeSys, Derived>::adapt_impl(T& t_new, T& habs_new, State
         t_new, habs_new, q_new, t, habs, q,
         this->min_step(),
         this->max_step(),
-        this->tiny_factor(),
+        this->step_floor(t, habs),
         this->safety_factor(),
         this->max_factor(),
         this->min_factor(),

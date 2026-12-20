@@ -39,10 +39,12 @@ namespace tags = ::ode::tags;
  * @param t0        Initial time.
  * @param q0        Initial state; its shape fixes the shape of the system.
  * @param rtol      Relative error tolerance, per component of @p q0.
- * @param atol      Absolute error tolerance, per component of @p q0.
- * @param min_step  Lower bound on the step size; 0 for none.
- * @param max_step  Upper bound on the step size; 0 for none.
- * @param stepsize  Initial step size; 0 to pick one automatically.
+ * @param atol      Absolute error tolerance, per component of @p q0. Must be positive.
+ * @param min_step  Smallest step size allowed; 0 for none but machine precision. An adaptive stepper
+ *                  that cannot meet its tolerances there stops, with the status MinStep.
+ * @param max_step  Largest step size allowed; 0 for none. It only caps the steps.
+ * @param stepsize  Initial step size, clamped to these limits; 0 to pick one automatically. Euler and RK4
+ *                  throw if it is 0, because their step is fixed.
  * @param dir       Integration direction, +1 forward or -1 backward.
  */
 template<typename T>

@@ -56,15 +56,22 @@ void rk4_interp(state_t<T, SD>& out, const T& t, const T& t1, const T& t2, const
 
 
 template<typename T, typename SD, typename OdeSys, typename Derived>
-RK4<T, SD, OdeSys, Derived>::RK4(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T /*min_step*/, T /*max_step*/, T stepsize, int dir)
-    : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), 0, 0, stepsize, dir),
+RK4<T, SD, OdeSys, Derived>::RK4(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int dir)
+    : Base(std::move(ode), t0, q0, std::move(rtol), std::move(atol), std::move(min_step), std::move(max_step), stepsize, dir),
       ystage_scratch_(q0) {
-    // min_step and max_step are not used in RK4
+    if (stepsize == 0){
+        throw std::runtime_error("The stepsize argument cannot be zero in RK4, because its step is fixed");
+    }
     // the stages take the shape of the rhs at q0
     K_.fill(rhs_like<T, SD>(q0));
 #ifdef ODECRAFT_RK4_DENSE
     K_scratch_.get().fill(K_[0]);
 #endif
+}
+
+template<typename T, typename SD, typename OdeSys, typename Derived>
+bool RK4<T, SD, OdeSys, Derived>::SetICs(T t0, State y0, T stepsize, int direction){
+    return Base::SetICs(std::move(t0), std::move(y0), stepsize == 0 ? this->stepsize() : stepsize, direction);
 }
 
 template<typename T, typename SD, typename OdeSys, typename Derived>

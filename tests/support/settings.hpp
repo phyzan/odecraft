@@ -52,7 +52,7 @@ template<typename Stepper, typename T>
 Settings<T> settings(){
     // Single precision cannot hold the tolerances of the others: its own are bounded by roundoff
     constexpr bool single = std::is_same_v<T, float>;
-    // Fixed-step steppers only use their tolerances to pick a step when they are not given one
+    // Fixed-step steppers are given tolerances too, but do not use them
     if constexpr (std::is_same_v<Stepper, tags::Euler>){
         return single ? Settings<T>{T(1e-6), T(1e-6), T(1e-3), 3e-2} : Settings<T>{T(1e-6), T(1e-6), T(1e-4), 2e-3};
     } else if constexpr (std::is_same_v<Stepper, tags::RK4>){

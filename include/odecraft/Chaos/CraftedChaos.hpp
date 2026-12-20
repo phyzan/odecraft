@@ -43,7 +43,7 @@ using BoxedChaoticEventSolver = ::ode::chaos::BoxedChaoticEventSolver<T, SD>;
  *                 deviation vector, of the same shape.
  * @param period   Time between renormalisations of the deviation vector.
  * @param rtol     Relative error tolerance, per component of @p q0.
- * @param atol     Absolute error tolerance, per component of @p q0.
+ * @param atol     Absolute error tolerance, per component of @p q0. Must be positive.
  * @param method   The stepper for the augmented system: its id in Steppers.
  * @see crafted::ODE for the remaining parameters.
  */
@@ -86,7 +86,7 @@ public:
  *                 deviation vector, of the same shape.
  * @param period   Time between renormalisations of the deviation vector.
  * @param rtol     Relative error tolerance, per component of @p q0.
- * @param atol     Absolute error tolerance, per component of @p q0.
+ * @param atol     Absolute error tolerance, per component of @p q0. Must be positive.
  * @see make_event_stepper for the step-size parameters.
  */
 template<typename T>

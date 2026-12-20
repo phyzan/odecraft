@@ -122,6 +122,7 @@ set(ODECRAFT_TESTS_PER_SCALAR
     odecraft/test_state_descriptors.cpp
     odecraft/test_solver_lifecycle.cpp
     odecraft/test_solver_failure.cpp
+    odecraft/test_step_limits.cpp
     odecraft/test_jacobians.cpp
     odecraft/test_runtime_events.cpp
     odecraft/test_static_events.cpp

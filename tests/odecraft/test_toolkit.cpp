@@ -219,14 +219,17 @@ TEMPLATE_TEST_CASE("Numeric helpers", "[toolkit]", ODECRAFT_TEST_SCALARS){
         CHECK(out == a);
         CHECK(ode::max_elem<T, SD>(make_state<SD, T>({1, 5, 2})) == T(5));
     }
-    SECTION("step resizing within bounds"){
-        T habs = 1, factor = 3;
-        CHECK(ode::resize_step(factor, habs, T(0.1), T(10)));
-        CHECK(habs == T(3));
-        factor = 10;
-        CHECK_FALSE(ode::resize_step(factor, habs, T(0.1), T(10)));
-        CHECK(habs == T(10));
-        CHECK(factor == T(10) / T(3));
+    SECTION("a failed step shrinks down to the floor and no further"){
+        T habs = 1;
+        CHECK(ode::shrink_step<T>(habs, T(0.5), T(0.1)));
+        CHECK(habs == T(0.5));
+        CHECK(ode::shrink_step<T>(habs, T(0.05), T(0.1)));
+        CHECK(habs == T(0.1));
+        CHECK_FALSE(ode::shrink_step<T>(habs, T(0.05), T(0.1)));
+        CHECK(habs == T(0.1));
+        habs = 1;
+        CHECK(ode::shrink_step<T>(habs, T(std::numeric_limits<double>::quiet_NaN()), T(0.1)));
+        CHECK(habs == T(0.1));
     }
     SECTION("finiteness"){
         CHECK(ode::inf<T>() > T(std::numeric_limits<T>::max()));
@@ -274,10 +277,7 @@ TEST_CASE("Every stepper status has a message", "[toolkit][status]"){
     for (StepperStatus status : {
         StepperStatus::Uninitialized,
         StepperStatus::BadICS,
-        StepperStatus::TinyStep,
         StepperStatus::MinStep,
-        StepperStatus::MaxStep,
-        StepperStatus::TooSmallStep,
         StepperStatus::Diverges,
         StepperStatus::SingularMatrix,
         StepperStatus::Interrupted,

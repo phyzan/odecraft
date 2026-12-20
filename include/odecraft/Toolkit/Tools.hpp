@@ -222,9 +222,7 @@ using observer_t = std::function<bool(const T&, const State&, const T*)>;
 enum class StepResult : std::uint8_t {
     Success, // Successful step
     NonFiniteError, // Non-finite value encountered (NaN or Inf)
-    TinyStepError, // Step size became too small (below machine epsilon)
-    MinStepError, // Step size reached minimum set by user
-    MaxStepError, // Step size reached maximum set by user
+    MinStepError, // The tolerances cannot be met at the smallest step size allowed
     SingularMatrixError, // The linear system of an implicit step is singular
 };
 
@@ -283,20 +281,16 @@ inline T inf() {
     #endif
 }
 
+/// @brief Moves habs, the size of an attempt that failed, to the size of the next one: `next`, or
+/// exactly `floor` if that is below it (or NaN). Returns false, leaving habs as it is, if the attempt
+/// was already at the floor, so that there is no smaller one to try.
 template<typename T>
-bool resize_step(T& factor, T& habs, const T& min_step, const T& max_step){
-    bool res = false;
-    if (habs*factor < min_step){
-        factor = min_step/habs;
-        habs = min_step;
-    } else if (habs*factor > max_step){
-        factor = max_step/habs;
-        habs = max_step;
-    } else{
-        habs *= factor;
-        res = true;
+bool shrink_step(T& habs, const T& next, const T& floor){
+    if (habs == floor){
+        return false;
     }
-    return res;
+    habs = (next > floor) ? next : floor;
+    return true;
 }
 
 template<typename T>

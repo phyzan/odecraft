@@ -188,15 +188,14 @@ template<typename T, typename SD, typename OdeSys, typename Derived>
 StepResult BDF<T, SD, OdeSys, Derived>::adapt_impl(T& t_out, T& habs_out, State& q_out, const T& t, const T& stepsize, const State& q_in){
     using S = value_t<T, SD>;
 
-    T safety, best_factor, factor, c, error_norm;
+    T safety, best_factor, c, error_norm;
     int delta_order;
     bool converged;
     bool currentjac = false;
     bool step_accepted = false;
     detail::NewtConv conv_result;
 
-    const cache_t<T> h_min = this->min_step();
-    const cache_t<T> max_step = this->max_step();
+    const T habs_floor = this->step_floor(t, stepsize);
     const RealState& atol = this->atol();
     const RealState& rtol = this->rtol();
 
@@ -216,28 +215,9 @@ StepResult BDF<T, SD, OdeSys, Derived>::adapt_impl(T& t_out, T& habs_out, State&
 
     copy_state<typename SD::state_dtor>(y_new, q_in);
 
-    if (stepsize > max_step){
-        habs = max_step;
-        this->change_D(max_step/stepsize);
-    } else if (stepsize < h_min){
-        habs = h_min;
-        this->change_D(h_min/stepsize);
-    } else {
-        habs = stepsize;
-    }
+    habs = stepsize; // D is at this step size
 
     while(!step_accepted){
-
-        // Checks go at the top so that continue statements inside the loop will still trigger them.
-        if (habs < h_min){
-            return StepResult::MinStepError; // TODO: The algorithm does not work properly when we go below min_step.
-        } else if (habs > max_step){
-            this->change_D(max_step/habs);
-            habs = max_step;
-            return StepResult::Success; // The step is accepted, but the stepsize is limited by max_step.
-        } else if (habs < this->tiny_factor()){
-            return StepResult::TinyStepError;
-        }
 
         t_new = t + habs * this->direction();
 
@@ -276,10 +256,9 @@ StepResult BDF<T, SD, OdeSys, Derived>::adapt_impl(T& t_out, T& habs_out, State&
         }
 
         if (!converged){
-            factor = T(1)/2;
-            habs *= factor;
-            this->change_D(factor);
-            valid_LU_ = false;
+            if (!this->shrink_attempt(habs, T(1)/2, habs_floor)){
+                return StepResult::MinStepError;
+            }
             continue;
         }
 
@@ -290,12 +269,10 @@ StepResult BDF<T, SD, OdeSys, Derived>::adapt_impl(T& t_out, T& habs_out, State&
             error_i = err_const * d_i;
         }, std::forward_as_tuple(scale, rtol, atol, y_new), std::forward_as_tuple(work, d));
         error_norm = rms_norm<T, SD>(work, scale);
-        if (error_norm > 1){
-            factor = std::max<T>(this->min_factor(), safety * pow(error_norm, T(-1)/(order_+1)));
-            habs *= factor;
-            this->change_D(factor);
-        } else {
+        if (error_norm <= 1){
             step_accepted = true;
+        } else if (!this->shrink_attempt(habs, std::max<T>(this->min_factor(), safety * pow(error_norm, T(-1)/(order_+1))), habs_floor)){
+            return StepResult::MinStepError;
         }
     }
 
@@ -357,10 +334,9 @@ StepResult BDF<T, SD, OdeSys, Derived>::adapt_impl(T& t_out, T& habs_out, State&
     }
 
     order_ += delta_order;
-    factor = std::min<T>(this->max_factor(), safety * best_factor);
-    habs *= factor;
-    this->change_D(factor);
-    valid_LU_ = false;
+    const T habs_accepted = habs;
+    habs = std::clamp<T>(habs * std::min<T>(this->max_factor(), safety * best_factor), this->min_step(), this->max_step());
+    this->change_D(habs / habs_accepted);
     return StepResult::Success;
 }
 
@@ -429,6 +405,16 @@ detail::NewtConv BDF<T, SD, OdeSys, Derived>::solve_bdf_system(State& y, const S
 }
 
 template<typename T, typename SD, typename OdeSys, typename Derived>
+bool BDF<T, SD, OdeSys, Derived>::shrink_attempt(T& habs, const T& factor, const T& habs_floor){
+    const T habs_failed = habs;
+    if (!shrink_step<T>(habs, habs_failed * factor, habs_floor)){
+        return false;
+    }
+    this->change_D(habs / habs_failed);
+    return true;
+}
+
+template<typename T, typename SD, typename OdeSys, typename Derived>
 void BDF<T, SD, OdeSys, Derived>::change_D(const T& factor){
     using S = value_t<T, SD>;
     const size_t n = order_+1;
@@ -462,6 +448,7 @@ void BDF<T, SD, OdeSys, Derived>::change_D(const T& factor){
 
     idx_D_ = 1 - idx_D_;
     n_eq_steps_ = 0;
+    valid_LU_ = false;
 }
 
 template<typename T, typename SD, typename OdeSys, typename Derived>

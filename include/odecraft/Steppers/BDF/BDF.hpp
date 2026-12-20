@@ -102,7 +102,13 @@ private:
 
     detail::NewtConv solve_bdf_system(State& y, const State& y_pred, RhsState& d, RhsState& work, const T& t_new, const T& c, const RhsState& psi, const RealState& scale);
 
+    // Rescales the differences to a step of `factor` times the current size. The iteration matrix
+    // depends on the step size, so it also drops its LU factors.
     void    change_D(const T& factor);
+
+    // After a failed attempt of size habs: moves habs, and the differences with it, to `factor` times
+    // that, or to the floor (see shrink_step). False if the attempt was already at the floor.
+    bool    shrink_attempt(T& habs, const T& factor, const T& habs_floor);
 
     void    set_prediction(State& y) const;
 

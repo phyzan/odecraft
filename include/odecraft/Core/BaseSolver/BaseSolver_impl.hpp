@@ -261,6 +261,7 @@ bool BaseSolver<Derived, T, SD, OdeSys>::SetICs(T t0, State y0, T stepsize, int 
             stepsize = this->auto_step(t0, y0);
         } else {
             this->direction_ = direction;
+            stepsize = std::clamp<T>(stepsize, min_step(), max_step());
         }
 
         t_ics_ = std::move(t0);
@@ -450,8 +451,8 @@ template<typename Derived, typename T, typename SD, typename OdeSys>
 BaseSolver<Derived, T, SD, OdeSys>::BaseSolver(OdeSys ode, T t0, State q0, RealState rtol, RealState atol, T min_step, T max_step, T stepsize, int direction) :
     ode_sys_(std::move(ode)),
     t_ics_(t0), t_old_(t0), t_new_(t0), t_true_(t0),
-    habs_ics_(0), habs_new_(0),
-    min_step_(min_step), max_step_(max_step == 0 ? inf<T>() : max_step),
+    habs_ics_(stepsize), habs_new_(stepsize), // if the ICs are invalid, the step given is still known
+    min_step_(std::move(min_step)), max_step_(max_step == 0 ? inf<T>() : std::move(max_step)),
     q_ics_(q0), q_old_(q0), q_new_(std::move(q0)),
     rtol_(std::move(rtol)), atol_(std::move(atol)), direction_(direction),
     y_scratch_(q_ics_), f0_scratch_(rhs_like<T, SD>(q_ics_)), f1_scratch_(rhs_like<T, SD>(q_ics_)){
@@ -460,6 +461,8 @@ BaseSolver<Derived, T, SD, OdeSys>::BaseSolver(OdeSys ode, T t0, State q0, RealS
         throw std::runtime_error("The integration direction must be 1 or -1");
     } else if (stepsize < 0){
         throw std::runtime_error("The stepsize argument cannot be negative");
+    } else if (!all_true<typename SD::state_dtor>([](const T& atol_i){ return atol_i > 0; }, atol_)){
+        throw std::runtime_error("The absolute tolerance must be positive across all elements");
     } else if (max_step_ < min_step_){
         throw std::runtime_error("Maximum allowed stepsize cannot be smaller than minimum allowed stepsize");
     } else if (!BaseSolver::ValidateICs(t0, q_new_)){
@@ -468,7 +471,7 @@ BaseSolver<Derived, T, SD, OdeSys>::BaseSolver(OdeSys ode, T t0, State q0, RealS
         if (stepsize == 0){
             habs_ics_ = habs_new_ = this->auto_step(t0, q_new_);
         } else {
-            habs_ics_ = habs_new_ = abs(stepsize);
+            habs_ics_ = habs_new_ = std::clamp<T>(stepsize, min_step_, max_step_);
         }
     }
 }
@@ -486,16 +489,8 @@ bool BaseSolver<Derived, T, SD, OdeSys>::validate_it(StepResult result, const T&
             status_ = StepperStatus::Diverges;
             success = false;
             break;
-        case StepResult::TinyStepError:
-            status_ = StepperStatus::TinyStep;
-            success = false;
-            break;
         case StepResult::MinStepError:
             status_ = StepperStatus::MinStep;
-            success = false;
-            break;
-        case StepResult::MaxStepError:
-            status_ = StepperStatus::MaxStep;
             success = false;
             break;
         case StepResult::SingularMatrixError:
@@ -505,7 +500,8 @@ bool BaseSolver<Derived, T, SD, OdeSys>::validate_it(StepResult result, const T&
     }
 
     if (success && (new_time == this->t_new())){
-        status_ = StepperStatus::TooSmallStep;
+        // t + h == t: the step is below machine precision
+        status_ = StepperStatus::MinStep;
         success = false;
     }
 
@@ -648,6 +644,12 @@ bool BaseSolver<Derived, T, SD, OdeSys>::PerformStep(Args&&... args){
         this->move_state(t_new());
         return true;
     }
+}
+
+template<typename Derived, typename T, typename SD, typename OdeSys>
+T BaseSolver<Derived, T, SD, OdeSys>::step_floor(const T& t, const T& habs) const{
+    const T roundoff = 100*std::numeric_limits<T>::epsilon() * std::max<T>(abs(t), habs);
+    return std::min<T>(std::max<T>(min_step_, roundoff), max_step_);
 }
 
 template<typename Derived, typename T, typename SD, typename OdeSys>

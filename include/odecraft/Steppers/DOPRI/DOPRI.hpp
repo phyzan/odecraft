@@ -76,13 +76,15 @@ void rk_interp_matrix(
     std::index_sequence<k...>);
 
 /// @brief Shared step-size control loop: repeatedly calls step_fn(t_new, q_new, t, h, q) -> err_norm,
-/// halving/growing habs until the local error is accepted (mirrors scipy/boost step control).
+/// shrinking habs until the local error is accepted, err_norm <= 1. An attempt that fails is retried
+/// down to exactly habs_floor (see BaseSolver::step_floor), and one that fails there too is a
+/// MinStepError. habs_new, the size proposed for the next step, is within [min_step, max_step].
 /// Same in/out contract as BaseSolver::adapt_impl.
 template<typename T, typename SD, typename StepFn>
 StepResult rk_adapt_step(
     T& t_new, T& habs_new, state_t<T, SD>& q_new,
     cache_t<T> t, cache_t<T> habs, cache_t<state_t<T, SD>> q,
-    cache_t<T> min_step, cache_t<T> max_step, cache_t<T> min_step_abs,
+    cache_t<T> min_step, cache_t<T> max_step, cache_t<T> habs_floor,
     cache_t<T> safety, cache_t<T> max_factor, cache_t<T> min_factor,
     cache_t<T> err_exp, cache_t<T> inc_exp, cache_t<T> min_err,
     int direction, StepFn&& step_fn);
