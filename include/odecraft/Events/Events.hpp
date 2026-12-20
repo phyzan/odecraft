@@ -388,7 +388,7 @@ public:
     /**
      * @brief Construct a periodic event.
      * @param name      Unique event name.
-     * @param period    Time interval between triggers.
+     * @param period    Time interval between triggers: positive, or it throws.
      */ 
     PeriodicEvent(std::string name, T period) requires std::is_same_v<MaskFunc, std::nullptr_t>;
 
@@ -396,7 +396,7 @@ public:
     /**
      * @brief Construct a periodic event.
      * @param name      Unique event name.
-     * @param period    Time interval between triggers.
+     * @param period    Time interval between triggers: positive, or it throws.
      * @param mask      Mask function to transform state at trigger.
      * @param delay_mask If true, delay the application of the mask, showing the unfiltered state until the event has been processed.
      */ 
@@ -431,6 +431,9 @@ protected:
     void        Reset(int direction);
 
 private:
+
+    // The period, which must be positive: with 0 or less the event would search for its next time forever
+    static T    checked_period(T period);
 
     T period_;                  ///< Time interval between triggers.
     size_t n_ = 0;              ///< Current period count.

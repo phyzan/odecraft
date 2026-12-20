@@ -164,10 +164,19 @@ int PreciseEvent<T, State, Target, MaskFunc, Derived>::sign_change_dir() const{
 // PeriodicEvent implementations
 
 template<typename T, typename State, typename MaskFunc, typename Derived>
-PeriodicEvent<T, State, MaskFunc, Derived>::PeriodicEvent(std::string name, T period) requires std::is_same_v<MaskFunc, std::nullptr_t> : Base(std::move(name)), period_(std::move(period)) {}
+PeriodicEvent<T, State, MaskFunc, Derived>::PeriodicEvent(std::string name, T period) requires std::is_same_v<MaskFunc, std::nullptr_t> : Base(std::move(name)), period_(checked_period(std::move(period))) {}
 
 template<typename T, typename State, typename MaskFunc, typename Derived>
-PeriodicEvent<T, State, MaskFunc, Derived>::PeriodicEvent(std::string name, T period, MaskFunc mask, bool delay_mask) : Base(std::move(name), std::move(mask), delay_mask), period_(std::move(period)) {}
+PeriodicEvent<T, State, MaskFunc, Derived>::PeriodicEvent(std::string name, T period, MaskFunc mask, bool delay_mask) : Base(std::move(name), std::move(mask), delay_mask), period_(checked_period(std::move(period))) {}
+
+template<typename T, typename State, typename MaskFunc, typename Derived>
+T PeriodicEvent<T, State, MaskFunc, Derived>::checked_period(T period){
+    // Written so that NaN fails too
+    if (!(period > 0)){
+        throw std::runtime_error("The period of a periodic event must be positive");
+    }
+    return period;
+}
 
 template<typename T, typename State, typename MaskFunc, typename Derived>
 const T& PeriodicEvent<T, State, MaskFunc, Derived>::period() const{

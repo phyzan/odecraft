@@ -505,6 +505,11 @@ TEMPLATE_TEST_CASE("An event list is checked when the solver is built", "[events
     CHECK_THROWS_AS((unit_step_solver<tags::RK45, SD, T>(q0, 1, ode::make_event_list<T, State>(
         level_event<SD, T>("same", 0, 0.3), level_event<SD, T>("same", 0, 0.6)))), std::runtime_error);
     CHECK_THROWS_AS((ode::make_periodic_event<T, State>("", T(1))), std::runtime_error);
+    // A period of 0 or less would make the solver search for its next time forever
+    for (const T& period : {T(0), T(-1), T(std::numeric_limits<double>::quiet_NaN())}){
+        CHECK_THROWS_AS((ode::make_periodic_event<T, State>("tick", period)), std::runtime_error);
+        CHECK_THROWS_AS((ode::make_periodic_event<T, State>("tick", period, [](State& out, const T& /*t*/, const State& q){ out = q; })), std::runtime_error);
+    }
     CHECK_THROWS_AS((level_event<SD, T>("", 0, 0.3)), std::runtime_error);
 }
 
