@@ -370,6 +370,10 @@ protected:
  * Fires at times t_start + n*period for n = 1, 2, 3, ...
  * This is a temporal event (state-independent).
  *
+ * It fires at most once per step: if a step is longer than the period, only the first of its
+ * times in that step counts, and the others are skipped. To catch every one, keep the steps
+ * no longer than the period, e.g. with max_step <= period.
+ *
  * @tparam T       Scalar type for computations.
  * @tparam Derived Optional derived class for further CRTP extension.
  */
