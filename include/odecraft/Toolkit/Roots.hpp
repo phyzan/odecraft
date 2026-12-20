@@ -28,7 +28,8 @@ enum class RootStatus : uint8_t {
  * @param fa f(a)
  * @param fb f(b)
  * @param ftol convergence tolerance: Find x such that |f(x)| <= ftol
- * @return RootStatus::Success, or RootStatus::NotBracketed if f(a) * f(b) > 0
+ * @return RootStatus::Success, RootStatus::NotBracketed if f(a) and f(b) have the same sign or one is NaN,
+ *         or RootStatus::Failure if f is NaN in between
  */
 template<typename T, typename Callable>
 RootStatus bisect_root(T& out, T* f_out, Callable&& f, T a, T b, T fa, T fb, const T& ftol){
@@ -38,7 +39,8 @@ RootStatus bisect_root(T& out, T* f_out, Callable&& f, T a, T b, T fa, T fb, con
     T m = a;
     T fm;
 
-    if (fa * fb > 0){
+    // Signs, not the product, which underflows to 0 for two tiny values of the same sign
+    if (fa != fa || fb != fb || sgn(fa)*sgn(fb) > 0){
         return RootStatus::NotBracketed;
     }
     
@@ -51,7 +53,10 @@ RootStatus bisect_root(T& out, T* f_out, Callable&& f, T a, T b, T fa, T fb, con
             fm = f(m);
         }
 
-        if (fa * fm  > 0){
+        if (fm != fm){
+            // NaN: there is no root to find
+            return RootStatus::Failure;
+        } else if (sgn(fa)*sgn(fm) > 0){
             a = m;
             fa = fm;
         } else {

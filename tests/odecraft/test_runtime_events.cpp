@@ -372,6 +372,26 @@ TEMPLATE_TEST_CASE("An event counts how many times it fired until the solver is 
     });
 }
 
+TEMPLATE_TEST_CASE("After SetICs a periodic event counts its periods from the new start", "[events][runtime][periodic][lifecycle]", ODECRAFT_TEST_SCALARS){
+    using T = TestType;
+    for_each_type<AllSteppers>([]<typename Stepper>(){
+        DYNAMIC_SECTION(Stepper::name){
+            using SD = StaticSize<2>;
+            for (int dir : {1, -1}){
+                CAPTURE(dir);
+                auto solver = unit_step_solver<Stepper, SD, T>(make_state<SD, T>({0, 0}), 1, ode::make_event_list<T, state_t<T, SD>>(
+                    ode::make_periodic_event<T, state_t<T, SD>>("tick", T(0.75))));
+                const T t0 = T(-10 * dir);
+                REQUIRE(solver.SetICs(t0, make_state<SD, T>({0, 0}), T(1), dir));
+                const auto hits = record_events(solver, T(t0 + T(2 * dir)));
+                REQUIRE(hits.size() == 2);
+                CHECK(hits[0].t == t0 + T(0.75) * T(dir));
+                CHECK(hits[1].t == t0 + T(1.5) * T(dir));
+            }
+        }
+    });
+}
+
 
 TEMPLATE_TEST_CASE("advance_to_event stops at the next event of a selection", "[events][runtime][advance]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
@@ -526,8 +546,9 @@ TEMPLATE_TEST_CASE("Events locate themselves without a solver", "[events][runtim
 
         std::unique_ptr<ode::Event<T, State>> copy = event.clone();
         CHECK(copy->counter() == 1);
-        event.reset();
+        event.reset(T(2));
         CHECK(event.counter() == 0);
+        CHECK(event.t_start() == T(2));
         CHECK(copy->counter() == 1);
     }
     SECTION("a masked precise event"){
@@ -578,7 +599,7 @@ TEMPLATE_TEST_CASE("Events locate themselves without a solver", "[events][runtim
         CHECK_THAT(abs_error(masked->time, T(0.5)), IsAtMost(4 * epsilon<T>()));
         CHECK(masked->masked_vector[1] == T(7));
 
-        col.reset();
+        col.reset(T(0));
         CHECK(col.detection_size() == 0);
         CHECK(col.masked_state() == nullptr);
 

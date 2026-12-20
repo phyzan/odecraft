@@ -122,8 +122,8 @@ public:
     /// the event detection and returns true. Otherwise returns false and nothing happens.
     virtual bool lock() = 0;
 
-    /// @brief Reset the event to its initial state.
-    virtual void reset(int direction = 0) = 0;
+    /// @brief Reset the event to its initial state, starting again from t_start
+    virtual void reset(T t_start, int direction = 0) = 0;
 };
 
 
@@ -239,8 +239,8 @@ public:
     /// @brief Register the event after location.
     bool                    lock() override;
 
-    /// @brief Reset to initial state.
-    void                    reset(int direction = 0) override;
+    /// @brief Reset to initial state, starting again from t_start.
+    void                    reset(T t_start, int direction = 0) override;
 
 protected:
 
@@ -511,8 +511,8 @@ public:
 
     const MaskedState<T, State>*   masked_state() const;
 
-    /// @brief Reset all events to initial state.
-    void                    reset(int direction = 0);
+    /// @brief Reset all events to initial state, starting again from t_start.
+    void                    reset(T t_start, int direction = 0);
 
     std::vector<EventOptions> validate_events(const std::vector<EventOptions>& options) const;
 

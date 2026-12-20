@@ -53,6 +53,22 @@ TEMPLATE_TEST_CASE("Bisection locates a root to the requested tolerance", "[tool
         CHECK(ode::bisect_root(out, static_cast<T*>(nullptr), positive, T(-1), T(1), T(0)) == RootStatus::NotBracketed);
         CHECK(out == T(-7));
     }
+    SECTION("nor between two values of the same sign whose product underflows to zero"){
+        T out = T(-7);
+        const T tiny = T(std::is_same_v<T, float> ? 1e-30 : 1e-200);
+        const auto f_tiny = [&tiny](const T& /*x*/) -> T { return tiny; };
+        CHECK(ode::bisect_root(out, static_cast<T*>(nullptr), f_tiny, T(-1), T(1), T(0)) == RootStatus::NotBracketed);
+        CHECK(out == T(-7));
+    }
+    SECTION("nor where the function is NaN, at an end or in between"){
+        T out = T(-7);
+        const T nan = T(std::numeric_limits<double>::quiet_NaN());
+        CHECK(ode::bisect_root(out, static_cast<T*>(nullptr), f, T(0), T(2), nan, f(T(2)), T(0)) == RootStatus::NotBracketed);
+        // x changes sign over [-1, 1], but is NaN near 0, where the bisection looks first
+        const auto f_hole = [&nan](const T& x) -> T { return abs(x) < T(0.1) ? nan : x; };
+        CHECK(ode::bisect_root(out, static_cast<T*>(nullptr), f_hole, T(-1), T(1), T(0)) == RootStatus::Failure);
+        CHECK(out == T(-7));
+    }
 }
 
 

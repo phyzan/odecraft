@@ -123,7 +123,7 @@ bool DynamicEventStepper<Stepper, T, SD, OdeSys, Derived>::advance_to_event(cons
 template<typename Stepper, typename T, typename SD, typename OdeSys, typename Derived>
 void DynamicEventStepper<Stepper, T, SD, OdeSys, Derived>::Reset(){
     Base::Reset();
-    evt_col.reset(this->direction());
+    evt_col.reset(this->t_ics(), this->direction());
     current_idx = 0;
     detection_idx = -1;
     is_at_event = false;

@@ -125,7 +125,8 @@ bool EventBase<Derived, T, State, MaskFunc>::lock(){
 }
 
 template<typename Derived, typename T, typename State, typename MaskFunc>
-void EventBase<Derived, T, State, MaskFunc>::reset(int direction){
+void EventBase<Derived, T, State, MaskFunc>::reset(T t_start, int direction){
+    start_ = std::move(t_start);
     THIS->Reset(direction);
 }
 
@@ -280,10 +281,10 @@ const MaskedState<T, State>* EventCollection<T, State>::masked_state() const{
 }
 
 template<typename T, typename State>
-void EventCollection<T, State>::reset(int direction){
+void EventCollection<T, State>::reset(T t_start, int direction){
 
     for (size_t i=0; i<this->size(); i++){
-        events[i]->reset(direction);
+        events[i]->reset(t_start, direction);
         located[i] = false;
     }
 
