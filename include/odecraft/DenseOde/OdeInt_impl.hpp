@@ -309,6 +309,11 @@ bool ODE<T, SD>::priv_integrate_until(OdeResult<T, SD>* out, const T& t_max, con
         }
     }();
     const bool      include_first = (!store_explicit_steps || first_eval_t0);
+    if (include_first && orbit_data_.t.back() != t0){
+        // The result starts at t0, but the last point stored is older if the last integration
+        // stored only its t_eval times
+        register_state();
+    }
     const size_t    t_start_idx = orbit_data_.t.size() - include_first;
     const char*     terminate_message = nullptr;
     bool success;

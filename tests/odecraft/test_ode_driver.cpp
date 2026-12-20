@@ -170,6 +170,20 @@ TEMPLATE_TEST_CASE("t_eval stores the solution at the requested times only", "[o
                 check_on_trajectory<SD>(result, bound);
                 CHECK(driver.solver()->get_time() == T(2));
             }
+            SECTION("and the next integration starts where this one ended, not at the last time it stored"){
+                auto driver = oscillator_driver<tags::RK45, SD>(T(0));
+                REQUIRE(driver.integrate_until(&result, T(3), {}, nullptr, std::vector<T>{T(1)}));
+                REQUIRE(driver.integrate_until(&result, T(5), {}, nullptr, std::vector<T>{T(3), T(4)}));
+                CHECK(result.t() == std::vector<T>{T(3), T(4)});
+                check_on_trajectory<SD>(result, bound);
+                REQUIRE(driver.integrate_until(&result, T(7), {}, nullptr, std::vector<T>{T(6)}));
+                CHECK(result.t() == std::vector<T>{T(6)});
+                // storing every step
+                REQUIRE(driver.integrate_until(&result, T(8)));
+                CHECK(result.t().front() == T(7));
+                CHECK(result.t().back() == T(8));
+                check_on_trajectory<SD>(result, bound);
+            }
             SECTION("backward"){
                 auto driver = oscillator_driver<tags::RK45, SD>(T(0), -1);
                 const std::vector<T> t_eval = {T(-0.5), T(-2)};
