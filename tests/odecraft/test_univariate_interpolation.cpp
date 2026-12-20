@@ -257,6 +257,30 @@ TEMPLATE_TEST_CASE("A linked interpolator chains steps into one dense output", "
                 const auto gap = pbox::make_box<LocalInterpolator<T, SD>>(T(n + 1), T(n + 2), out, out, link, closed);
                 CHECK_THROWS_AS(chain.expand(pbox::make_box<LocalInterpolator<T, SD>>(T(n + 1), T(n + 2), out, out, link, closed)), std::runtime_error);
                 CHECK_FALSE(chain.can_link_with(*gap));
+                // nor one that only ends where the chain ends
+                const LinkedInterpolator<T, SD> overlap(pbox::make_box<LocalInterpolator<T, SD>>(T(n - 10), T(n), out, out, open, closed));
+                CHECK_FALSE(chain.can_link_with(overlap));
+            }
+            SECTION("nor does one that starts elsewhere take the place of a chain that is a single point"){
+                LinkedInterpolator<T, SD> point(T(0), out);
+                const auto elsewhere = pbox::make_box<LocalInterpolator<T, SD>>(T(5), T(6), out, out, closed, closed);
+                CHECK_FALSE(point.can_link_with(*elsewhere));
+                CHECK_THROWS_AS(point.expand(pbox::make_box<LocalInterpolator<T, SD>>(T(5), T(6), out, out, closed, closed)), std::runtime_error);
+                CHECK((point.t_start() == T(0) && point.t_end() == T(0)));
+            }
+            SECTION("a whole chain that starts where it ends joins it"){
+                const auto at = [](const T& t){ return make_state<SD, T>({t, T(2*t)}); };
+                // Over [n, n + 2], open at n, which the chain holds already
+                LinkedInterpolator<T, SD> more(pbox::make_box<LocalInterpolator<T, SD>>(T(n), T(n + 1), at(T(n)), at(T(n + 1)), open, closed));
+                more.expand(pbox::make_box<LocalInterpolator<T, SD>>(T(n + 1), T(n + 2), at(T(n + 1)), at(T(n + 2)), link, closed));
+                REQUIRE(chain.can_link_with(more));
+                chain.expand(pbox::make_box<LinkedInterpolator<T, SD>>(std::move(more)));
+                CHECK(chain.t_end() == T(n + 2));
+                for (double t : {39.5, 40.0, 40.5, 41.0, 41.5, 42.0}){
+                    CAPTURE(t);
+                    chain.call(out, T(t));
+                    CHECK_THAT(max_error<SD>(out, make_state<SD, T>({T(t), T(2*t)})), IsAtMost(tol));
+                }
             }
             SECTION("its ends move, open and close"){
                 chain.adjust_start(T(0.5));

@@ -202,7 +202,7 @@ bool LocalInterpolator<T, SD>::can_link_with(const Interpolator<T, SD>& other) c
     if (const auto* p = dynamic_cast<const LocalInterpolator<T, SD>*>(&other)){
         return _interval.can_link_with(p->_interval);
     } else {
-        return (t_end() == other.t_end()) && (end_bdr()*other.start_bdr() != 1) && !(end_bdr() == 0 && other.start_bdr() == 0) && (dir()+other.dir() != 0);
+        return (t_end() == other.t_start()) && (end_bdr()*other.start_bdr() != 1) && !(end_bdr() == 0 && other.start_bdr() == 0) && (dir()+other.dir() != 0);
     }
 }
 
@@ -509,7 +509,7 @@ size_t LinkedInterpolator<T, SD>::_search_index(const T& t) const{
 template<typename T, typename SD>
 bool LinkedInterpolator<T, SD>::_can_replace_last_with(const Interpolator<T, SD>& other) const {
     //ideally we should check that the vectors match in the boundary, but this might be too expensive, so the user should check it if necessary.
-    return (_get_last().t_start() == _get_last().t_end()) && other.start_bdr() == 1 && (_dir + other.dir() != 0);
+    return (_get_last().t_start() == _get_last().t_end()) && (other.t_start() == _get_last().t_end()) && other.start_bdr() == 1 && (_dir + other.dir() != 0);
 }
 
 template<typename T, typename SD>
