@@ -34,38 +34,20 @@ bool StaticEventStepper<Stepper, T, SD, OdeSys, ObjFun...>::PerformStep(Args&&..
     T nearest_floor;
     size_t idx;
     current_idx = -1;
-    if (this->is_at_new_state()){
-        bool success = Base::PerformStep(std::forward<Args>(args)...);
-        if (success && this->get_nearest_floor(nearest_floor, idx)){
-            if (this->t() == nearest_floor){
-                detected[idx] = false;
-                // RequestTimeFloor already cached the sign at t_new. Only a root at t_new itself
-                // must not count as the start of a crossing in the next step.
-                if (nearest_floor == this->t_new()){
-                    cached_sign[idx] = 0;
-                }
-                current_idx = int(idx);
-            }
-            return true;
-        } else {
-            return success;
+    const bool success = (!this->is_at_new_state() && this->get_nearest_floor(nearest_floor, idx))
+        ? Base::PerformStep(nearest_floor, std::forward<Args>(args)...)
+        : Base::PerformStep(std::forward<Args>(args)...);
+    // Looked up after the call, which may have taken a new step
+    if (success && this->get_nearest_floor(nearest_floor, idx) && this->t() == nearest_floor){
+        detected[idx] = false; // turn off for next step, since the goal was achieved
+        // RequestTimeFloor already cached the sign at t_new. Only a root at t_new itself
+        // must not count as the start of a crossing in the next step.
+        if (nearest_floor == this->t_new()){
+            cached_sign[idx] = 0;
         }
-    } else if (this->get_nearest_floor(nearest_floor, idx)){
-        if (Base::PerformStep(nearest_floor, std::forward<Args>(args)...)){
-            if (this->t() == nearest_floor){
-                detected[idx] = false; //turn off for next step, since the goal was achieved
-                if (nearest_floor == this->t_new()){
-                    cached_sign[idx] = 0; // see above
-                }
-                current_idx = int(idx);
-            }
-            return true;
-        } else {
-            return false;
-        }
-    } else {
-        return Base::PerformStep(std::forward<Args>(args)...);
+        current_idx = int(idx);
     }
+    return success;
 }
 
 template<typename Stepper, typename T, typename SD, typename OdeSys, typename... ObjFun>

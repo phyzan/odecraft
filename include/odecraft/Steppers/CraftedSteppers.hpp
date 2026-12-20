@@ -34,7 +34,8 @@ namespace tags = ::ode::tags;
  * pass {} for them and hold the result by OdeSolver<T>.
  *
  * @param method    Which stepper to use: its id in Steppers.
- * @param events    Events to monitor during integration; {} for none.
+ * @param events    Events to monitor during integration, in order of priority (see make_event_list);
+ *                  {} for none.
  * @param ode       Rhs, optional Jacobian, and scale (see define_ode).
  * @param t0        Initial time.
  * @param q0        Initial state; its shape fixes the shape of the system.

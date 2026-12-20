@@ -291,7 +291,9 @@ A stepper is chosen by its *tag*, a type: `ode::tags::Euler`, `ode::tags::RK4`, 
 | `ode::make_stepper<Stepper, T, SD>(ode, t0, q0, args...)` | a solver, boxed behind the interface `ode::OdeSolver` |
 | `ode::make_event_stepper<Stepper, T, SD>(events, ode, t0, q0, args...)` | a solver with events, boxed behind the interface `ode::OdeEventSolver` |
 
-`events` is a list made with `ode::make_event_list`, as above, or `{}` for none. `args` are `rtol` and `atol`, and then, all optional, `min_step`, `max_step`, `stepsize` and `dir`. Only `Euler` and `RK4` need a `stepsize`, because their step is fixed: they throw without one.
+`events` is a list made with `ode::make_event_list`, as above, or `{}` for none. List the events in the order you prefer: if several trigger at exactly the same time, only the first of them counts. The others are skipped at that time, and if they have a mask, which changes the state, it is not applied.
+
+`args` are `rtol` and `atol`, and then, all optional, `min_step`, `max_step`, `stepsize` and `dir`. Only `Euler` and `RK4` need a `stepsize`, because their step is fixed: they throw without one.
 
 ```cpp
 auto solver = ode::getSolver<ode::tags::BDF, T, SD>(lorenz, T{0.0}, y0, rtol, atol);

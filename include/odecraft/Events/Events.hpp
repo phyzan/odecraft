@@ -572,6 +572,13 @@ inline BoxedEvent<T, State> make_periodic_event(std::string name, T period, Mask
 }
 
 
+/**
+ * @brief Collect events into an EventList, in order of priority.
+ *
+ * If several events trigger at exactly the same time, only the first of them in the list counts. The others
+ * are skipped at that time: they are not reported, and their masks are not applied. So it is up to the user
+ * to list them in the order they prefer: an event whose mask must never be skipped goes first.
+ */
 template<typename T, typename State, typename... U, typename... V>
 requires ((std::is_same_v<T, U> && std::is_same_v<State, V>) && ...)
 inline EventList<T, State> make_event_list(BoxedEvent<U, V>... events){

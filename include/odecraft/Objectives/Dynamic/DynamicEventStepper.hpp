@@ -32,6 +32,9 @@ namespace ode{
  * An event with a mask changes the state it triggers at. The integration continues from the new
  * state, so what was left of the step is dropped.
  *
+ * Of the events that trigger at exactly the same time, only the first in the list counts: the others are
+ * skipped at that time, and so are their masks.
+ *
  * Without events it integrates exactly as the stepper alone does.
  *
  * @tparam Stepper The tag of the stepper, e.g. tags::RK45.

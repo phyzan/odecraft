@@ -49,7 +49,8 @@ template<typename T, typename S = State<T>>
 using PeriodicEvent = ::ode::PeriodicEvent<T, S, maskfunc_t<T, S>>;
 
 
-/// @brief Collect events into an EventList, taking ownership of them.
+/// @brief Collect events into an EventList, taking ownership of them. Their order matters when several
+/// trigger at exactly the same time: only the first of them counts, see ode::make_event_list.
 template<typename T, typename... Events>
 inline EventList<T> make_event_list(Events... events){
     return ::ode::make_event_list<T, State<T>>(std::move(events)...);

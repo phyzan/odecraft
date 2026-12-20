@@ -302,6 +302,23 @@ TEMPLATE_TEST_CASE("A masked event discards the later events of its step and the
     });
 }
 
+TEMPLATE_TEST_CASE("Of the events at the same time only the first applies its mask", "[events][runtime][mask][same-step]", ODECRAFT_TEST_SCALARS){
+    using T = TestType;
+    using SD = StaticSize<2>;
+    for_each_type<AllSteppers>([]<typename Stepper>(){
+        DYNAMIC_SECTION(Stepper::name){
+            const auto check = [](const std::string& first, double x_end, auto... events){
+                auto solver = unit_step_solver<Stepper, SD, T>(make_state<SD, T>({0, 0}), 1, ode::make_event_list<T, state_t<T, SD>>(std::move(events)...));
+                CHECK(names_of(record_events(solver, T(1))) == std::vector<std::string>{first});
+                CHECK_THAT(abs_error(current_state(solver)[0], T(x_end)), IsAtMost(uniform_motion_tolerance<Stepper, T>()));
+            };
+            // Both trigger at x = t = 0.5, where the mask of "teleport" moves x back by one
+            check("teleport", 0, teleport<SD, T>(1, false), level_event<SD, T>("report", 0, 0.5));
+            check("report", 1, level_event<SD, T>("report", 0, 0.5), teleport<SD, T>(1, false));
+        }
+    });
+}
+
 
 TEMPLATE_TEST_CASE("A crossing just past the end of a step is found in the next step", "[events][runtime]", ODECRAFT_TEST_SCALARS){
     using T = TestType;
