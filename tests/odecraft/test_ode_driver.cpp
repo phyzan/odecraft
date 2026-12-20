@@ -260,6 +260,13 @@ TEMPLATE_TEST_CASE("Event options cap thin out or end the recording of an event"
         // and the next integration picks up from there
         CHECK(driver.integrate_until(&result, T(4)));
     }
+    SECTION("terminate ends it there also when the events fall on t_eval times"){
+        const std::vector<T> t_eval = {T(1), T(2), T(3), T(4), T(5)};
+        CHECK_FALSE(driver.integrate_until(&result, T(10), {EventOptions{.name = "tick", .max_events = 3, .terminate = true}}, nullptr, t_eval));
+        CHECK(result.message() == "Max events reached");
+        CHECK(result.t() == std::vector<T>{T(1), T(2), T(3)});
+        CHECK(driver.solver()->get_time() == T(3));
+    }
     SECTION("period records every k-th"){
         REQUIRE(driver.integrate_until(&result, T(10), {EventOptions{.name = "tick", .period = 3}}));
         CHECK(result.event_data().data("tick").t == std::vector<T>{T(3), T(6), T(9)});

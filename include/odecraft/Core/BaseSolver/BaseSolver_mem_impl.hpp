@@ -130,19 +130,26 @@ bool BaseSolver<Derived, T, SD, OdeSys>::generic_advance_until(
             }
             return idx;
         };
+        // The observer's last answer: each checkpoint ends a call of its own, which ignores the
+        // answer given at its end, while a false there must stop the whole run
+        bool go_on = true;
+        auto watched = [&](const T& t, const State& q, const T* t_ptr) -> bool {
+            return go_on = observer(t, q, t_ptr);
+        };
         size_t idx = 0;
         while (
             idx < checkpoints.size()
-            && (success = (this->is_running() && this->generic_advance_until(checkpoints[validate_idx(idx)], observer, nullptr)))
+            && (success = (this->is_running() && this->generic_advance_until(checkpoints[validate_idx(idx)], watched, nullptr)))
+            && go_on
             && (time != this->t())
         ){
             idx++;
         }
 
-        if (this->t() != time && success){
+        if (this->t() != time && success && go_on){
             return evolve();
         } else{
-            return success;
+            return success && this->t() == time;
         }
     }
 

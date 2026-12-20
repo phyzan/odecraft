@@ -246,6 +246,21 @@ TEMPLATE_TEST_CASE("advance_until stops exactly at every checkpoint", "[lifecycl
             CHECK(landed == checkpoints);
             CHECK(solver.t() == target);
 
+            // Returning false at a checkpoint stops right there, short of the target
+            const std::vector<T> ahead = {T(target + T(0.1 * dir)), T(target + T(0.2 * dir)), T(target + T(0.3 * dir))};
+            size_t at_checkpoint = 0;
+            const auto stop_at_second = [&](const T& /*t*/, const auto& /*q*/, const T* t_ptr){
+                return t_ptr == nullptr || ++at_checkpoint < 2;
+            };
+            CHECK_FALSE(solver.advance_until(T(target + T(0.4 * dir)), stop_at_second, ahead));
+            CHECK(at_checkpoint == 2);
+            CHECK(solver.t() == ahead[1]);
+            // but stopping at a checkpoint that is the target itself still reaches it
+            at_checkpoint = 0;
+            CHECK(solver.advance_until(ahead[2], stop_at_second, std::vector<T>{T(ahead[1] + T(0.05 * dir)), ahead[2]}));
+            CHECK(at_checkpoint == 2);
+            CHECK(solver.t() == ahead[2]);
+
             // The target is not one of them, so without any there is no call with a pointer
             REQUIRE(solver.advance_until(T(2.5 * dir), [](const T& /*t*/, const auto& /*q*/, const T* t_ptr){
                 CHECK(t_ptr == nullptr);
