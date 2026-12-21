@@ -71,7 +71,7 @@ qhull, mpfr and gmp come as prebuilt packages:
 
 ### mpreal
 
-The header-only interface (`<odecraft/odecraft.hpp>`, `odecraft::odecraft`) never includes mpreal, so it builds without it: to use `mpfr::mpreal` as a scalar type, include `mpreal.h` and link MPFR and GMP in your own project. The pre-compiled `ode::crafted` library does need it, as its `mpreal_t` is built on it: it expects `mpreal.h` on the system include path, and links MPFR and GMP itself. The test suite downloads its own copy, so it needs no install.
+OdeCraft (`<odecraft/odecraft.hpp>`, `odecraft::odecraft`) never includes mpreal, so it builds without it: to use `mpfr::mpreal` as a scalar type, include `mpreal.h` and link MPFR and GMP in your own project. The test suite downloads its own copy, so it needs no install.
 
 It is a single header, so you can install it system-wide from its repository (version 3.7.2):
 
@@ -79,7 +79,7 @@ It is a single header, so you can install it system-wide from its repository (ve
 sudo curl -fsSL -o /usr/local/include/mpreal.h https://raw.githubusercontent.com/advanpix/mpreal/mpfrc++-3.7.2/mpreal.h
 ```
 
-On Debian/Ubuntu it is also packaged, as `sudo apt install libmpfrc++-dev`. On Windows (MSYS2), download it into `/ucrt64/include` instead. To keep it elsewhere, add its directory in your own CMakeLists: `target_include_directories(odecraft_crafted SYSTEM PUBLIC /path/to/dir)`.
+On Debian/Ubuntu it is also packaged, as `sudo apt install libmpfrc++-dev`. On Windows (MSYS2), download it into `/ucrt64/include` instead. To keep it elsewhere, add its directory in your own CMakeLists: `target_include_directories(your_target SYSTEM PRIVATE /path/to/dir)`.
 
 # Linking headers via CMake
 
@@ -100,22 +100,8 @@ CMake options that toggle preprocessor macros across the library and its bundled
 | `ODECRAFT_RK4_DENSE` | Enable accurate RK4 dense output for the `RK4` solver, but for large ODE systems this can be expensive. |
 | `ODECRAFT_NO_WARN` | Disable ODE solver console warnings. |
 | `ODECRAFT_NO_NAN_CHECK` | Disable NaN/inf checks on solver output, for performance. |
-| `DEBUG` | Debug build: `-O0 -g3 -ggdb3 -fno-omit-frame-pointer -UNDEBUG` (asserts enabled), instead of the default optimized release build (`-O3 -DNDEBUG`, LTO where supported). Also triggered by `-DCMAKE_BUILD_TYPE=Debug`. |
-| `ODECRAFT_BUILD_CRAFTED` | Build the API for the `ode::crafted` namespace. Defaults to `ON` when configuring odecraft directly, `OFF` when pulled in via `add_subdirectory` by another project. |
-| `ODECRAFT_USE_LAZY_MPREAL` | Compile `ode::crafted`'s `mpreal_t` as `lazex::LazyType<mpfr::mpreal>` instead of plain `mpfr::mpreal`. The lazy wrapper elides temporaries in compound expressions, a large win for MPFR where every temporary is a heap allocation. **On by default**; turn it off for plain `mpfr::mpreal`. Either way the type is spelled `mpreal_t`, so nothing else in your code changes. |
 
-For example, the `ode::crafted` namespace can be built with the following command:
-
-```bash
-cmake -S . -B build \
-  -DLAZEX_MPFR_RND=MPFR_RNDN \
-  -DODECRAFT_RK4_DENSE=OFF \
-  -DODECRAFT_NO_WARN=ON \
-  -DODECRAFT_NO_NAN_CHECK=ON \
-  -DODECRAFT_USE_LAZY_MPREAL=ON \
-  -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-```
+Configuring OdeCraft on its own (`cmake -S . -B build`) builds nothing. It writes `build/compile_commands.json`, with an entry for every header, for clangd and other tools.
 
 See useful [options](https://github.com/phyzan/lazex#cmake-options) for the `lazex` submodule.
 
@@ -324,7 +310,7 @@ auto solver = ode::Steppers::make_stepper<T, SD>(id, lorenz, T{0.0}, y0, rtol, a
 std::cout << solver->get_method(); // DOP853
 ```
 
-`Catalog::from_stepper` hands the tag of an id to a generic lambda, for anything else that takes a tag. The pre-compiled `ode::crafted` interface takes its steppers by their id in `Steppers`.
+`Catalog::from_stepper` hands the tag of an id to a generic lambda, for anything else that takes a tag.
 
 Unlike an enum, the set of steppers is open. A stepper of your own is a class template, say `mylib::Midpoint<T, SD, OdeSys, typename Derived = void>`, built on `ode::BaseSolver` like those in `include/odecraft/Steppers` (see `tests/support/renamed_stepper.hpp` for one outside `namespace ode`). Declaring its tag, at global scope, makes it usable wherever the built-in ones are, and it can be listed in a catalog of your own:
 

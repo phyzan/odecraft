@@ -28,19 +28,13 @@ Build options:
 | `ODECRAFT_TESTS_SANITIZE` | Builds with AddressSanitizer and UndefinedBehaviorSanitizer. |
 | `ODECRAFT_TESTS_WERROR` | Turns warnings into errors. |
 
-Assertions stay enabled in the header-only tests whatever the build type.
+Assertions stay enabled whatever the build type.
 
-A build makes two executables. CTest labels their tests `odecraft` and `crafted`:
+A build makes one executable, `odecraft_tests`, and CTest registers each of its test cases.
 
-| Executable | What it tests |
-|---|---|
-| `odecraft_tests` | The header-only interface, namespace `ode`. |
-| `odecraft_crafted_tests` | The pre-compiled interface, `ode::crafted`. It includes only `<odecraft/Crafted.hpp>`, so an instantiation the library fails to ship shows up as a link error. |
-
-Run part of the suite by label or name, or through the executable with Catch2 tags:
+Run part of the suite by name, or through the executable with Catch2 tags:
 
 ```sh
-ctest --test-dir build-tests -L crafted
 ctest --test-dir build-tests -R "Lyapunov"
 ./build-tests/tests/odecraft_tests "[events]"          # all tests tagged [events]
 ./build-tests/tests/odecraft_tests "[chaos]" -s        # with every passing check printed too
@@ -71,15 +65,13 @@ Clang from 13.
 | `odecraft/test_chaos.cpp`, `test_chaos_jacobians.cpp` | Variational solvers: exact Lyapunov exponents, the main and full-system Jacobians, the loops of the variational descriptors, every integration routine, the variational driver |
 | `odecraft/test_toolkit.cpp`, `test_univariate_interpolation.cpp` | Numerical tools, and the dense-output interpolators |
 | `odecraft/test_nd_interpolation.cpp`, `test_vector_fields.cpp` | Regular and scattered N-dimensional interpolation, Delaunay triangulations, vector fields and streamlines |
-| `crafted/*.cpp` | The whole `ode::crafted` interface, over the scalar types it ships |
 | `support/` | Shared helpers: scalar types and error matchers, system descriptors, test problems with exact solutions, stepper settings, sampled grids |
 
 ## Writing tests
 
 - **Scalar types.** A test that involves a scalar type runs over all five of them, with
   `TEMPLATE_TEST_CASE(..., ODECRAFT_TEST_SCALARS)`: float, double, long double, `mpfr::mpreal`
-  and `lazex::LazyType<mpfr::mpreal>`. Crafted tests use `ODECRAFT_CRAFTED_SCALARS`, the four
-  the library ships.
+  and `lazex::LazyType<mpfr::mpreal>`.
 - **Where a test goes.** The sources listed in `ODECRAFT_TESTS_PER_SCALAR` are compiled once
   per scalar type, which keeps each compiler process within memory, so they may only hold test
   cases over `ODECRAFT_TEST_SCALARS`. Plain `TEST_CASE`s, and templates over other type lists,

@@ -122,17 +122,15 @@ jobs:
         with:
           submodules: recursive
 
-      # lld and llvm-ar: ode::crafted is built with link-time optimization, whose LLVM bitcode
-      # objects need LLVM's archiver and a linker that reads them
       - name: Install the compiler and dependencies
         run: |
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
           echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-${{ matrix.version }} main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
-          sudo apt-get install -y clang-${{ matrix.version }} lld-${{ matrix.version }} llvm-${{ matrix.version }} libmpfr-dev libgmp-dev libqhull-dev
+          sudo apt-get install -y clang-${{ matrix.version }} libmpfr-dev libgmp-dev libqhull-dev
 
       - name: Configure
-        run: cmake -S . -B build-tests -DCMAKE_BUILD_TYPE=Release -DODECRAFT_BUILD_TESTS=ON -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
+        run: cmake -S . -B build-tests -DCMAKE_BUILD_TYPE=Release -DODECRAFT_BUILD_TESTS=ON
 
       - name: Build
         run: cmake --build build-tests -j 4
