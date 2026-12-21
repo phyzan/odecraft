@@ -310,14 +310,4 @@ auto define_stiff_ode_system(Rhs rhs, Jac jac, real_state_t<T, SD> scale){
     return StiffOdeSystem<T, SD, Rhs, Jac>{std::move(rhs), std::move(jac), std::move(scale)};
 }
 
-struct JacPolicy{
-    struct WithAutoDiff{};
-    struct WithFinDiff{};
-};
-
-template<typename T>
-concept ValidJacPolicy =
-    std::same_as<T, JacPolicy::WithAutoDiff> ||
-    std::same_as<T, JacPolicy::WithFinDiff>;
-
 } // namespace ode

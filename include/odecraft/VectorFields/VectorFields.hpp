@@ -14,21 +14,6 @@ template<typename T, typename SD>
 using streamline_t = std::vector<state_t<T, SD>>;
 
 
-template<typename T, typename SD, typename Rhs>
-class RhsFunctor{
-public:
-    RhsFunctor(Rhs system) : system_(std::move(system)) {}
-
-    template<typename U>
-    void operator()(rhs_type<U, SD>& out, const T& /*t*/, const state_type<U, SD>& x) const {
-        return system_(out, x);
-    }
-
-private:
-    Rhs system_;
-};
-
-
 template<typename T, typename SD, typename DynamicalSystem>
 class VectorField{
     static_assert(std::is_same_v<T, value_t<T, SD>>, "The value type of the System Descriptor must be the same as the Real scalar type `T`");
