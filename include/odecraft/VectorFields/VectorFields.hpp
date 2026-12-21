@@ -34,6 +34,31 @@ public:
         return Steppers::make_stepper<T, SD>(method, ode_system_, T{0}, std::move(x0), std::forward<Args>(args)...);
     }
 
+    /**
+    * @brief Generate a set of streamlines that follow the vector field and cover the n-dimensional domain.
+    *
+    * @param xmin       Lower bounds of the domain.
+    * @param xmax       Upper bounds of the domain.
+    * @param min_length Minimum allowed streamline length, measured in the integration parameter `s` (see note).
+    * @param max_length Maximum allowed streamline length, measured in the integration parameter `s` (see note).
+    * @param ds         Spacing in `s` between output samples along each streamline. Smaller values give
+    *                   smoother curves when plotting, but do not affect integration accuracy.
+    * @param grid       Number of grid points along each dimension. Higher values give denser streamlines.
+    * @param rtol       Relative tolerance of the integrator.
+    * @param atol       Absolute tolerance of the integrator.
+    * @param min_step   Minimum integration step size.
+    * @param max_step   Maximum integration step size.
+    * @param stepsize   Initial integration step size.
+    * @param method     Numerical integration method.
+    *
+    * @return The generated streamlines.
+    *
+    * @note Streamline length is defined as the range of the integration parameter `s`, where
+    *       `dx/ds = v(x)`. It equals the actual curve length only if the vector field has unit norm
+    *       everywhere, under whichever norm or metric suits the problem. The field is not normalized
+    *       internally, so this is the caller's responsibility. For a non-normalized field,
+    *       `min_length` and `max_length` are simply bounds on the extent of `s`.
+    */
     std::vector<streamline_t<T, SD>> make_streamlines(state_t<T, SD> xmin, state_t<T, SD> xmax, T min_length, T max_length, T ds, state_t<int, SD> grid, T rtol, T atol, T min_step, T max_step, T stepsize, Steppers::Id method) {
 
         using ST = typename SD::state_dtor;
