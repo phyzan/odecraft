@@ -14,7 +14,7 @@ namespace ode{
  *
  * @tparam T The real type of the solver.
  * @tparam SD The System Descriptor.
- * @param func func(out, y): the rhs at the state y into out, an rhs-state. Fixes the time itself.
+ * @param func func(ydot_out, y): the rhs at the state y into ydot_out, an rhs-state
  * @param out The Jacobian, written one column at a time with SD::JD::for_each_column.
  * @param y Scratch state, for the shifted point. It holds q again on return.
  * @param ydot1, ydot2 Scratch rhs-states, for the evaluations around it.
