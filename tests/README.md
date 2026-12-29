@@ -64,8 +64,7 @@ Clang from 13.
 | `odecraft/test_ode_driver.cpp` | The `ODE` driver of `OdeInt.hpp`: integration routines, `t_eval`, events and their options, dense solutions, `clone`, `reset`, `clear` |
 | `odecraft/test_chaos.cpp`, `test_chaos_jacobians.cpp` | Variational solvers: exact Lyapunov exponents, the main and full-system Jacobians, the loops of the variational descriptors, every integration routine, the variational driver |
 | `odecraft/test_toolkit.cpp`, `test_univariate_interpolation.cpp` | Numerical tools, and the dense-output interpolators |
-| `odecraft/test_nd_interpolation.cpp`, `test_vector_fields.cpp` | Regular and scattered N-dimensional interpolation, Delaunay triangulations, vector fields and streamlines |
-| `support/` | Shared helpers: scalar types and error matchers, system descriptors, test problems with exact solutions, stepper settings, sampled grids |
+| `support/` | Shared helpers: scalar types and error matchers, system descriptors, test problems with exact solutions, stepper settings |
 
 ## Writing tests
 

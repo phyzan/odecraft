@@ -4,26 +4,56 @@
 #include "SystemTraits.hpp"
 
 
-/*
-Ready-made ode systems, for an f given as a callable, rhs(out, t, q), so that most problems need no
-class of their own. They differ in how they compute the derivatives of f, each made by its own factory:
-
-    FinDiffOdeSystem  (define_ode_system):         by finite differences
-    GenericOdeSystem  (define_generic_ode_system): by automatic differentiation
-    StiffOdeSystem    (define_stiff_ode_system):   from the Jacobian given, jac(out, t, q). A nullable
-                                                   one that is null falls back to finite differences
-
-The factories deduce the types of the callables. T and SD are given explicitly:
-
-    auto ode = define_ode_system<T, SD>([](auto& out, const auto& t, const auto& q){ ... }, scale);
-
-scale is the typical size of each coordinate, in the units of the coordinates. Positive. With the
-coordinates themselves it sets the steps of the finite differences (see fill_findiff_steps and
-directional_step).
-*/
+/**
+ * @file Factory.hpp
+ * @brief Ready-made ode systems, for a right-hand side f given as a callable, so that most problems
+ *        need no class of their own.
+ *
+ * The Rhs is called as rhs(dq_dt, t, q): it writes f(t, q) into dq_dt, an rhs-state, from the time t
+ * and the state q. The three systems differ only in how they compute the derivatives of f, which
+ * only the implicit steppers (BDF) and the variational solvers use. Each is made by its own factory:
+ *
+ *  | Factory                                         | System                          | Derivatives                   |
+ *  |-------------------------------------------------|---------------------------------|-------------------------------|
+ *  | define_ode_system<T, SD>(rhs, scale)            | FinDiffOdeSystem<T, SD, Rhs>    | by central finite differences |
+ *  | define_generic_ode_system<T, SD>(rhs, proto)    | GenericOdeSystem<T, SD, Rhs>    | by automatic differentiation  |
+ *  | define_stiff_ode_system<T, SD>(rhs, jac, scale) | StiffOdeSystem<T, SD, Rhs, Jac> | from the Jacobian given       |
+ *
+ * The factories deduce the types of the callables, so T and SD are the only template arguments to give:
+ *
+ * @code
+ * auto oscillator = ode::define_ode_system<T, SD>([](auto& dq_dt, const auto& t, const auto& q){
+ *     dq_dt[0] = q[1];
+ *     dq_dt[1] = -q[0];
+ * }, scale);
+ * @endcode
+ *
+ * The Rhs and the Jacobian may throw: the exception propagates out of the stepping call, and leaves
+ * the solver stopped on its last accepted state, with the status Interrupted, until new initial
+ * conditions are set.
+ *
+ * A system that none of these fits is a class of its own, deriving from OdeSystem (OdeSystem.hpp),
+ * which can take its derivatives from the traits in SystemTraits.hpp: these three are built that way.
+ */
 
 namespace ode{
 
+/**
+ * @brief An ode system whose derivatives are all by central finite differences of its Rhs. Made by
+ *        define_ode_system.
+ *
+ * The Rhs is any callable rhs(dq_dt, t, q) on the states of SD, with T as their real type: unlike
+ * that of a GenericOdeSystem, it need not be generic.
+ *
+ * The steps of the finite differences follow the scale given: dq_i = cbrt(eps) * max(scale_i, |q_i|)
+ * (see fill_findiff_steps), the step that balances truncation against roundoff in a central
+ * difference. The size of a coordinate is its own where it is large, and scale_i where it is near
+ * zero and its own tells nothing.
+ *
+ * @tparam T   The real scalar type.
+ * @tparam SD  The system descriptor.
+ * @tparam Rhs The type of the right-hand side.
+ */
 template<typename T, typename SD, typename Rhs>
 class FinDiffOdeSystem : public OdeSystem<FinDiffOdeSystem<T, SD, Rhs>, T, SD>{
     static_assert(isRhsFunc<Rhs, T, state_t<T, SD>, rhs_t<T, SD>>, "Rhs cannot be called to fill the rhs of an ODE with this System Descriptor");
@@ -40,6 +70,12 @@ public:
     using RealState = real_state_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
 
+    /**
+     * @param rhs   The right-hand side, rhs(dq_dt, t, q).
+     * @param scale The typical size of each coordinate, in the units of the coordinates: a state of
+     *              real elements, all positive, or the constructor throws std::logic_error. It sets
+     *              the steps of the finite differences only, not the tolerances of a solver.
+     */
     FinDiffOdeSystem(Rhs rhs, RealState scale) : rhs_(std::move(rhs)), findiffs_(std::move(scale)) {}
 
     // ================ OVERRIDDEN ===============
@@ -102,6 +138,27 @@ private:
 };
 
 
+/**
+ * @brief An ode system whose derivatives are all by automatic differentiation of its Rhs, exact to
+ *        rounding. Made by define_generic_ode_system.
+ *
+ * The Rhs is called on states of dual numbers as well as of T, so it must be generic, written with
+ * `auto` parameters:
+ *
+ * @code
+ * auto lorenz = ode::define_generic_ode_system<T, SD>([](auto& dq_dt, const auto& t, const auto& q){
+ *     dq_dt[0] = 10 * (q[1] - q[0]);
+ *     ...
+ * }, q0);
+ * @endcode
+ *
+ * An Rhs written for T alone stops the compilation at a static assertion. There are no steps to
+ * choose, so there is no scale.
+ *
+ * @tparam T   The real scalar type.
+ * @tparam SD  The system descriptor.
+ * @tparam Rhs The type of the right-hand side, generic over the element type of its states.
+ */
 template<typename T, typename SD, typename Rhs>
 class GenericOdeSystem : public OdeSystem<GenericOdeSystem<T, SD, Rhs>, T, SD>{
     static_assert(isRhsFunc<Rhs, T, state_t<T, SD>, rhs_t<T, SD>>, "Rhs cannot be called to fill the rhs of an ODE with this System Descriptor");
@@ -119,7 +176,12 @@ public:
     using RealState = real_state_t<T, SD>;
     using JacMat = jacmat_t<T, SD>;
 
-    // proto is any state of the shape of those of the system, e.g. the initial one
+    /**
+     * @param rhs   The right-hand side, rhs(dq_dt, t, q), with `auto` parameters.
+     * @param proto Any state of the shape of those of the system, e.g. the initial one: it sizes the
+     *              dual states the derivatives are computed in, when the states of SD are
+     *              dynamically sized. Its values are not used.
+     */
     GenericOdeSystem(Rhs rhs, const State& proto) : rhs_(std::move(rhs)), autodiffs_(proto) {}
 
     // ================ OVERRIDDEN ===============
@@ -140,16 +202,14 @@ public:
 
     // ------------- OdeSystem overrides ------------
 
-    // J*v, the derivative of the rhs along v, a state in the units of q: by a central difference
-    // along v by default (see jvp_approx)
+    // J*v, the derivative of the rhs along v, a state in the units of q
     void    JdotV(RhsState& out, const T& t, const State& q, const State& v) const {
         autodiffs_.JdotV([&](auto& out_, const auto& q_){
             this->rhs(out_, t, q_);
         }, nullptr, out, q, v);
     }
 
-    // dJ/dq * v, the Jacobian of J*v, for a fixed v: by mixed central differences along each axis
-    // and along v by default (see grad_jvp_approx)
+    // dJ/dq * v, the Jacobian of J*v, for a fixed v
     void    gradJdotV(JacMat& out, const T& t, const State& q, const State& v) const {
         autodiffs_.gradJdotV([&](auto& out_, const auto& q_){
             this->rhs(out_, t, q_);
@@ -157,14 +217,15 @@ public:
     }
     // ----------------------------------------------
 
+    // f and J*v together, from one evaluation of the rhs
     void    rhs_and_JdotV(RhsState& f, RhsState& Jv, const T& t, const State& q, const State& v) const {
         autodiffs_.rhs_and_JdotV([&](auto& out_, const auto& q_){
             this->rhs(out_, t, q_);
         }, nullptr, f, Jv, q, v);
     }
 
-    // J and dJ/dq*v together, for the Jacobian of the variational equations. By jac and then
-    // gradJdotV by default: a system that gets both from one evaluation overrides it
+    // J and dJ/dq*v together, for the Jacobian of the variational equations, from one evaluation of
+    // the rhs
     void    jac_and_gradJdotV(JacMat& J, JacMat& B, const T& t, const State& q, const State& v) const {
         autodiffs_.jac_and_gradJdotV([&](auto& out_, const auto& q_){
             this->rhs(out_, t, q_);
@@ -183,6 +244,21 @@ private:
 };
 
 
+/**
+ * @brief An ode system with its Jacobian given. Made by define_stiff_ode_system.
+ *
+ * The Jacobian is called as jac(J, t, q), and writes J(i, j) = df_i/dq_j. Of what the variational
+ * solvers also use, J*v (JdotV) is the product with it, and dJ/dq*v (gradJdotV) a central difference
+ * of jac along v, with a step that follows the scale as in a FinDiffOdeSystem.
+ *
+ * A nullable Jac (e.g. a std::function, or a function pointer) may be null, which has_jac() tells:
+ * every derivative is then by finite differences of the Rhs, as in a FinDiffOdeSystem.
+ *
+ * @tparam T   The real scalar type.
+ * @tparam SD  The system descriptor.
+ * @tparam Rhs The type of the right-hand side.
+ * @tparam Jac The type of the Jacobian.
+ */
 template<typename T, typename SD, typename Rhs, typename Jac>
 class StiffOdeSystem : public OdeSystem<StiffOdeSystem<T, SD, Rhs, Jac>, T, SD>{
     static_assert(isRhsFunc<Rhs, T, state_t<T, SD>, rhs_t<T, SD>>, "Rhs cannot be called to fill the rhs of an ODE with this System Descriptor");
@@ -202,6 +278,13 @@ public:
 
     static constexpr bool hasNullableJac = isNullable<Jac>;
 
+    /**
+     * @param rhs   The right-hand side, rhs(dq_dt, t, q).
+     * @param jac   Its Jacobian, jac(J, t, q), or null where Jac is nullable.
+     * @param scale The typical size of each coordinate, in the units of the coordinates: a state of
+     *              real elements, all positive, or the constructor throws std::logic_error. It sets
+     *              the steps of the finite differences only (see FinDiffOdeSystem).
+     */
     StiffOdeSystem(Rhs rhs, Jac jac, RealState scale) : rhs_(std::move(rhs)), jac_(std::move(jac)), stiff_trait_(std::move(scale)) {}
 
     // ================ OVERRIDDEN ===============
@@ -289,22 +372,51 @@ private:
 };
 
 
-// An ode system whose derivatives are by finite differences, with steps that follow the scale
+/**
+ * @brief An ode system whose derivatives are by central finite differences of rhs.
+ *
+ * @tparam T  The real scalar type.
+ * @tparam SD The system descriptor.
+ * @param rhs   The right-hand side, rhs(dq_dt, t, q).
+ * @param scale The typical size of each coordinate, in the units of the coordinates: positive. It
+ *              sets the steps of the finite differences (see FinDiffOdeSystem).
+ * @return A FinDiffOdeSystem<T, SD, Rhs>.
+ * @throws std::logic_error if an element of scale is not positive.
+ */
 template<typename T, typename SD, typename Rhs>
 auto define_ode_system(Rhs rhs, real_state_t<T, SD> scale){
     return FinDiffOdeSystem<T, SD, Rhs>{std::move(rhs), std::move(scale)};
 }
 
-// An ode system whose derivatives are by automatic differentiation: rhs is called on duals, so it is
-// written with `auto` parameters. proto is any state of the shape of those of the system, e.g. the
-// initial one: there are no steps to choose, so no scale
+/**
+ * @brief An ode system whose derivatives are by automatic differentiation of rhs.
+ *
+ * @tparam T  The real scalar type.
+ * @tparam SD The system descriptor.
+ * @param rhs   The right-hand side, rhs(dq_dt, t, q), written with `auto` parameters: it is called on
+ *              dual numbers too, and compiling stops at a static assertion otherwise.
+ * @param proto Any state of the shape of those of the system, e.g. the initial one: it sizes the dual
+ *              states of dynamically sized systems. Its values are not used.
+ * @return A GenericOdeSystem<T, SD, Rhs>.
+ */
 template<typename T, typename SD, typename Rhs>
 auto define_generic_ode_system(Rhs rhs, const state_t<T, SD>& proto){
     return GenericOdeSystem<T, SD, Rhs>{std::move(rhs), proto};
 }
 
-// An ode system with its Jacobian given, jac(out, t, q), which writes out(i, j) = df_i/dq_j. Where jac
-// is nullable (e.g. a std::function) and null, the derivatives are by finite differences
+/**
+ * @brief An ode system with its Jacobian given.
+ *
+ * @tparam T  The real scalar type.
+ * @tparam SD The system descriptor.
+ * @param rhs   The right-hand side, rhs(dq_dt, t, q).
+ * @param jac   The Jacobian, jac(J, t, q), which writes J(i, j) = df_i/dq_j. Where Jac is nullable
+ *              (e.g. a std::function) and jac is null, the derivatives are by finite differences of rhs.
+ * @param scale The typical size of each coordinate, in the units of the coordinates: positive. It
+ *              sets the steps of the finite differences (see StiffOdeSystem).
+ * @return A StiffOdeSystem<T, SD, Rhs, Jac>.
+ * @throws std::logic_error if an element of scale is not positive.
+ */
 template<typename T, typename SD, typename Rhs, typename Jac>
 auto define_stiff_ode_system(Rhs rhs, Jac jac, real_state_t<T, SD> scale){
     return StiffOdeSystem<T, SD, Rhs, Jac>{std::move(rhs), std::move(jac), std::move(scale)};

@@ -119,8 +119,6 @@ set(ODECRAFT_TESTS_ONCE
     odecraft/test_univariate_interpolation.cpp
     odecraft/test_precision.cpp
     odecraft/test_catalogs.cpp
-    odecraft/test_nd_interpolation.cpp
-    odecraft/test_vector_fields.cpp
 )
 
 add_executable(odecraft_tests ${ODECRAFT_TESTS_ONCE})

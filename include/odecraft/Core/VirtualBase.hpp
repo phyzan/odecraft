@@ -27,7 +27,7 @@
 #include <vector>
 
 #include <odecraft/Events/Events.hpp>
-#include <odecraft/Interpolation/Univariate/StateInterp.hpp>
+#include <odecraft/Interp/StateInterp.hpp>
 
 #include "Status.hpp"
 

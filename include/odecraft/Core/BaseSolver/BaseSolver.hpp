@@ -24,7 +24,7 @@
 #include <odecraft/Toolkit/Toolkit.hpp> // IWYU pragma: keep
 #include <odecraft/Core/Status.hpp>
 #include <odecraft/Core/StepperTag.hpp>
-#include <odecraft/Interpolation/Univariate/StateInterp.hpp>
+#include <odecraft/Interp/StateInterp.hpp>
 #include <odecraft/OdeSystem/OdeSystem.hpp> // IWYU pragma: keep
 
 namespace ode{
@@ -61,7 +61,7 @@ using StepperFactors = std::conditional_t<
 } // namespace ode::detail
 
 /*
-Method naming, for the CRTP chains of odecraft (BaseSolver, EventBase, NdInterpolator, VectorField)
+Method naming, for the CRTP chains of odecraft (BaseSolver, EventBase)
 and every class deriving from them:
     lower()       concrete; not meant to be overridden
     Upper()       may be overridden; always has a default
@@ -72,11 +72,10 @@ used, in a constructor (the parts derived from it do not exist yet) or in a clas
 chain (it has no Derived parameter). A class that closes two chains at once redeclares the lower()
 methods that both of them give it.
 
-Each chain starts at a hook base (StepperHook, EventHook, InterpolatorHook, VectorFieldHook), which
-holds the lower_impl() defaults: an explicit instantiation of the CRTP base, as in the compiled
-library, does not reach them. The hooks of EventBase, NdInterpolator and VectorField also derive from
-the polymorphic interface, the last two only if asked to. A solver derives from no interface: see
-VirtualBase.hpp.
+Each chain starts at a hook base (StepperHook, EventHook), which holds the lower_impl() defaults:
+an explicit instantiation of the CRTP base, as in the compiled library, does not reach them. The
+hook of EventBase also derives from the polymorphic interface. A solver derives from no interface:
+see VirtualBase.hpp.
 */
 
 /// @brief The base of BaseSolver, which holds the defaults of the methods every stepper must implement.

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <odecraft/Core/Status.hpp>
-#include <odecraft/Interpolation/Univariate/StateInterp.hpp>
+#include <odecraft/Interp/StateInterp.hpp>
 
 namespace ode{
 
