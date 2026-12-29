@@ -9,6 +9,7 @@
 #include <array>
 #include <initializer_list>
 #include <ostream>
+#include <stdexcept>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -205,6 +206,9 @@ V make_from(std::initializer_list<T> values){
         return V(values);
     } else {
         V v{};
+        if (values.size() != v.size()){
+            throw std::invalid_argument("make_from: wrong number of components");
+        }
         std::copy(values.begin(), values.end(), v.begin());
         return v;
     }

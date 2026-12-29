@@ -73,8 +73,6 @@ bool BaseSolver<Derived, T, SD, OdeSys>::generic_advance_until(
         return time;
     }();
 
-
-    bool success;
     auto evolve = [&]() XDIFF_LAMBDA_INLINE -> bool {
         // What the observer is handed, if there is one: a state of its own, expensive as it is for
         // heap-allocated states, and not the scratch of the solver, which the observer could
@@ -123,7 +121,7 @@ bool BaseSolver<Derived, T, SD, OdeSys>::generic_advance_until(
     } else if (t_dual*d > time*d){
         // a.t.p. t_dual is the last element of `checkpoints`
         throw std::runtime_error(GetStr("Invalid extra steps: last extra step is ", t_dual, " but target time is ", time, ". Extra steps must be in the same direction and between the current time and the target time."));
-    }else{
+    } else {
         auto validate_idx = [&](size_t idx) -> size_t {
             if (checkpoints[idx]*d <= this->t()*d){
                 throw std::runtime_error(GetStr("Invalid extra step: ", checkpoints[idx], ". Extra steps must be in the same direction and between the current time (", this->t(), ") and the target time (", time, ")."));
@@ -136,6 +134,7 @@ bool BaseSolver<Derived, T, SD, OdeSys>::generic_advance_until(
         auto watched = [&](const T& t, const State& q, const T* t_ptr) -> bool {
             return go_on = observer(t, q, t_ptr);
         };
+        bool success = true;
         size_t idx = 0;
         while (
             idx < checkpoints.size()

@@ -86,7 +86,7 @@ target_compile_options(odecraft_test_common INTERFACE
 )
 
 if(ODECRAFT_TESTS_SANITIZE)
-    target_compile_options(odecraft_test_common INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+    target_compile_options(odecraft_test_common INTERFACE -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
     target_link_options(odecraft_test_common INTERFACE -fsanitize=address,undefined)
 endif()
 
